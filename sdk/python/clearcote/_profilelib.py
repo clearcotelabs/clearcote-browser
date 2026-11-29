@@ -41,6 +41,10 @@ DEFAULT_MAX_ENCODED = 24000
 
 DEFAULT_TOP_N = 25
 
+# GPU classes that name no real GPU maker. "other" is every renderer the class table does not recognise, in practice
+# virtual adapters (VMware SVGA, VirtualBox, Parallels, Microsoft Remote Display) and generic strings ("Graphics").
+_UNMATCHABLE_GPU_CLASSES = frozenset(("software", "other"))
+
 
 def gpu_vendor_class(renderer: Optional[str]) -> str:
     """Coarse GPU vendor class from a renderer string (ANGLE or raw GL)."""
@@ -55,7 +59,9 @@ def gpu_vendor_class(renderer: Optional[str]) -> str:
         return "intel"
     if "apple" in r:
         return "apple"
-    if "swiftshader" in r or "llvmpipe" in r or "software" in r:
+    # "Microsoft Basic Render Driver" is WARP: what Windows renders with when there is no graphics card (a VPS, a
+    # dedicated server, Remote Desktop). It is software rendering under another name.
+    if "swiftshader" in r or "llvmpipe" in r or "software" in r or "basic render" in r:
         return "software"
     if "mali" in r or "adreno" in r or "powervr" in r:
         return "mobile"
@@ -84,8 +90,19 @@ def score_profile(entry: dict[str, Any], host: dict[str, Any]) -> float:
 
     hv = host.get("gpu_vendor") or "unknown"
     ev = entry.get("gpu_vendor") or "unknown"
-    if ev == "software" or hv == "software":
-        gpu = 0.0  # a software rasterizer can never paint what a discrete GPU claim implies
+    if ev in _UNMATCHABLE_GPU_CLASSES:
+        # A persona that names no real GPU maker (software, a virtual adapter such as VMware SVGA or VirtualBox, a
+        # bare "Graphics") is a bot signal on its own, whatever this host has. It must never win on a host that has
+        # no card either: there "other" == "other" used to score as a perfect match, so a GPU-less server picked only
+        # VM personas, which DataDome refuses on sight (Carfax, 2026-11-29).
+        gpu = 0.0
+    elif hv in _UNMATCHABLE_GPU_CLASSES or hv == "unknown":
+        # Nothing on this host to match a vendor against: a real vendor is neutral, so the other facts decide. A
+        # persona whose GPU could not be read ranks below one that names a real card: on w05's 10,000-profile library
+        # the 18 unknown ones otherwise took 15 of 24 picks.
+        gpu = 0.3 if ev == "unknown" else 0.5
+    elif ev == "unknown":
+        gpu = 0.5
     elif ev == hv:
         gpu = 1.0
     elif hv == "unknown" or ev == "unknown":

@@ -94,6 +94,10 @@ export const DEFAULT_MAX_ENCODED = 24000;
 
 const DEFAULT_TOP_N = 25;
 
+/** GPU classes that name no real GPU maker. "other" is every renderer the class table does not recognise, in
+ *  practice virtual adapters (VMware SVGA, VirtualBox, Parallels, Microsoft Remote Display) and generic strings. */
+const UNMATCHABLE_GPU_CLASSES = new Set(["software", "other"]);
+
 /** Coarse GPU vendor class from a renderer string (works for ANGLE and raw GL strings). */
 export function gpuVendorClass(renderer: string | undefined | null): string {
   const r = (renderer ?? "").toLowerCase();
@@ -102,7 +106,11 @@ export function gpuVendorClass(renderer: string | undefined | null): string {
   if (r.includes("amd") || r.includes("radeon") || r.includes("ati ")) return "amd";
   if (r.includes("intel")) return "intel";
   if (r.includes("apple")) return "apple";
-  if (r.includes("swiftshader") || r.includes("llvmpipe") || r.includes("software")) return "software";
+  // "Microsoft Basic Render Driver" is WARP: what Windows renders with when there is no graphics card (a VPS, a
+  // dedicated server, Remote Desktop). It is software rendering under another name.
+  if (r.includes("swiftshader") || r.includes("llvmpipe") || r.includes("software") || r.includes("basic render")) {
+    return "software";
+  }
   if (r.includes("mali") || r.includes("adreno") || r.includes("powervr")) return "mobile";
   return "other";
 }
@@ -135,9 +143,17 @@ export function scoreProfile(entry: ProfileIndexEntry, host: HostFacts): number 
   const hv = host.gpu_vendor ?? "unknown";
   const ev = entry.gpu_vendor ?? "unknown";
   let gpu: number;
-  if (ev === "software" || hv === "software") gpu = 0;
+  // A persona that names no real GPU maker (software, a virtual adapter such as VMware SVGA or VirtualBox, a bare
+  // "Graphics") is a bot signal on its own, whatever this host has. It must never win on a host that has no card
+  // either: there "other" === "other" used to score as a perfect match, so a GPU-less server picked only VM personas,
+  // which DataDome refuses on sight (Carfax, 2026-11-29).
+  if (UNMATCHABLE_GPU_CLASSES.has(ev)) gpu = 0;
+  // Nothing on this host to match a vendor against: a real vendor is neutral, so the other facts decide. A persona
+  // whose GPU could not be read ranks below one that names a real card: on w05's 10,000-profile library the 18
+  // unknown ones otherwise took 15 of 24 picks.
+  else if (UNMATCHABLE_GPU_CLASSES.has(hv) || hv === "unknown") gpu = ev === "unknown" ? 0.3 : 0.5;
+  else if (ev === "unknown") gpu = 0.5;
   else if (ev === hv) gpu = 1;
-  else if (hv === "unknown" || ev === "unknown") gpu = 0.5;
   else gpu = 0.15; // different real vendor: strings and pixels disagree
   // tier proximity refines a same-vendor match
   if (gpu === 1 && entry.gpu_tier !== undefined && host.gpu_tier !== undefined) {

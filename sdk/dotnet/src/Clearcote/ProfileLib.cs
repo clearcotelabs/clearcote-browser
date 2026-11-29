@@ -37,6 +37,10 @@ public static class ProfileLib
 
     public const int DefaultTopN = 25;
 
+    /// GPU classes that name no real GPU maker. "other" is every renderer the class table does not recognise, in
+    /// practice virtual adapters (VMware SVGA, VirtualBox, Parallels, Microsoft Remote Display) and generic strings.
+    private static readonly HashSet<string> UnmatchableGpuClasses = new() { "software", "other" };
+
     /// Coarse GPU vendor class from a renderer string (ANGLE or raw GL).
     public static string GpuVendorClass(string? renderer)
     {
@@ -46,7 +50,10 @@ public static class ProfileLib
         if (r.Contains("amd") || r.Contains("radeon") || r.Contains("ati ")) return "amd";
         if (r.Contains("intel")) return "intel";
         if (r.Contains("apple")) return "apple";
-        if (r.Contains("swiftshader") || r.Contains("llvmpipe") || r.Contains("software")) return "software";
+        // "Microsoft Basic Render Driver" is WARP: what Windows renders with when there is no graphics card (a VPS,
+        // a dedicated server, Remote Desktop). It is software rendering under another name.
+        if (r.Contains("swiftshader") || r.Contains("llvmpipe") || r.Contains("software") || r.Contains("basic render"))
+            return "software";
         if (r.Contains("mali") || r.Contains("adreno") || r.Contains("powervr")) return "mobile";
         return "other";
     }
@@ -76,9 +83,17 @@ public static class ProfileLib
         var hv = host.GpuVendor ?? "unknown";
         var ev = entry.GpuVendor ?? "unknown";
         double gpu;
-        if (ev == "software" || hv == "software") gpu = 0;           // pixels can never match the claim
+        // A persona that names no real GPU maker (software, a virtual adapter such as VMware SVGA or VirtualBox, a
+        // bare "Graphics") is a bot signal on its own, whatever this host has. It must never win on a host that has
+        // no card either: there "other" == "other" used to score as a perfect match, so a GPU-less server picked only
+        // VM personas, which DataDome refuses on sight (Carfax, 2026-11-29).
+        if (UnmatchableGpuClasses.Contains(ev)) gpu = 0;
+        // Nothing on this host to match a vendor against: a real vendor is neutral, so the other facts decide. A
+        // persona whose GPU could not be read ranks below one that names a real card: on w05's 10,000-profile
+        // library the 18 unknown ones otherwise took 15 of 24 picks.
+        else if (UnmatchableGpuClasses.Contains(hv) || hv == "unknown") gpu = ev == "unknown" ? 0.3 : 0.5;
+        else if (ev == "unknown") gpu = 0.5;
         else if (ev == hv) gpu = 1;
-        else if (hv == "unknown" || ev == "unknown") gpu = 0.5;
         else gpu = 0.15;                                              // different real vendor
         if (gpu == 1 && entry.GpuTier.HasValue && host.GpuTier.HasValue)
         {

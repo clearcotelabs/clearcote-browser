@@ -57,6 +57,17 @@ class TestGpuVendorClass:
     def test_software_rasterizers(self):
         assert gpu_vendor_class("Google SwiftShader") == "software"
         assert gpu_vendor_class("llvmpipe (LLVM 15.0.7, 256 bits)") == "software"
+        # Windows with no graphics card (VPS, dedicated server, Remote Desktop) renders with WARP.
+        assert gpu_vendor_class(
+            "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)"
+        ) == "software"
+
+    def test_virtual_adapters_are_other(self):
+        assert gpu_vendor_class("ANGLE (VMware, VMware SVGA 3D Direct3D11 vs_5_0 ps_5_0, D3D11)") == "other"
+        assert gpu_vendor_class(
+            "ANGLE (Unknown, VirtualBox Graphics Adapter (WDDM) Direct3D9Ex vs_3_0 ps_3_0, VBoxDispD3D-x86.dll)"
+        ) == "other"
+        assert gpu_vendor_class("Graphics") == "other"
 
     def test_missing_is_unknown_not_guessed(self):
         assert gpu_vendor_class(None) == "unknown"
@@ -91,6 +102,30 @@ class TestScoring:
         assert score_profile(entry("sw", gpu_vendor="software"), HOST) < score_profile(
             entry("real", gpu_vendor="nvidia"), HOST
         )
+
+    @pytest.mark.parametrize("host_gpu", ["other", "software", "unknown"])
+    def test_gpu_less_host_never_prefers_a_virtual_persona(self, host_gpu):
+        # 2026-11-29: a GPU-less Windows server measured "other" and scored VMware / VirtualBox personas as a
+        # perfect GPU match; DataDome refused every one of them. A real vendor must win on such a host.
+        host = {**HOST, "gpu_vendor": host_gpu}
+        real = score_profile(entry("intel", gpu_vendor="intel"), host)
+        assert real > score_profile(entry("vm", gpu_vendor="other"), host)
+        assert real > score_profile(entry("sw", gpu_vendor="software"), host)
+        assert real > score_profile(entry("unread", gpu_vendor="unknown"), host)
+
+    def test_gpu_less_host_selects_a_real_vendor(self):
+        host = {**HOST, "gpu_vendor": "other", "hardware_concurrency": 32}
+        index = [entry(f"vm{i}", gpu_vendor="other", hardware_concurrency=32) for i in range(30)]
+        index += [entry(f"real{i}", gpu_vendor="intel", hardware_concurrency=4) for i in range(5)]
+        for key in ("a", "b", "c", "d", "e"):
+            assert select_profile(index, host, mode="rotate", key=key, top_n=5)["entry"]["gpu_vendor"] == "intel"
+
+    def test_real_vendor_match_unchanged(self):
+        # Hosts with a real card keep the old order: same vendor > other real vendor > no real vendor.
+        same = score_profile(entry("i", gpu_vendor="intel"), HOST)
+        other_real = score_profile(entry("n", gpu_vendor="nvidia"), HOST)
+        virtual = score_profile(entry("v", gpu_vendor="other"), HOST)
+        assert same > other_real > virtual
 
     def test_larger_screen_penalised_more_than_smaller(self):
         smaller = entry("s", screen_width=1920, screen_height=1080)

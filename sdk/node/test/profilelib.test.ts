@@ -50,6 +50,45 @@ describe("gpuVendorClass", () => {
   it("flags software rasterizers, which can never match a claimed discrete GPU", () => {
     expect(gpuVendorClass("Google SwiftShader")).toBe("software");
     expect(gpuVendorClass("llvmpipe (LLVM 15.0.7, 256 bits)")).toBe("software");
+    // Windows with no graphics card (VPS, dedicated server, Remote Desktop) renders with WARP.
+    expect(gpuVendorClass("ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe("software");
+  });
+
+  it("classes virtual adapters as other", () => {
+    expect(gpuVendorClass("ANGLE (VMware, VMware SVGA 3D Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe("other");
+    expect(gpuVendorClass("ANGLE (Unknown, VirtualBox Graphics Adapter (WDDM) Direct3D9Ex vs_3_0 ps_3_0, VBoxDispD3D-x86.dll)")).toBe("other");
+    expect(gpuVendorClass("Graphics")).toBe("other");
+  });
+});
+
+describe("GPU-less host (2026-11-29: VM personas on a server without a card)", () => {
+  for (const hostGpu of ["other", "software", "unknown"]) {
+    it(`never prefers a virtual or software persona when the host GPU is ${hostGpu}`, () => {
+      const host: HostFacts = { ...HOST, gpu_vendor: hostGpu };
+      const real = scoreProfile(entry("intel", { gpu_vendor: "intel" }), host);
+      expect(real).toBeGreaterThan(scoreProfile(entry("vm", { gpu_vendor: "other" }), host));
+      expect(real).toBeGreaterThan(scoreProfile(entry("sw", { gpu_vendor: "software" }), host));
+      expect(real).toBeGreaterThan(scoreProfile(entry("unread", { gpu_vendor: "unknown" }), host));
+    });
+  }
+
+  it("selects a real vendor even when the index is mostly virtual adapters", () => {
+    const host: HostFacts = { ...HOST, gpu_vendor: "other", hardware_concurrency: 32 };
+    const index = [
+      ...Array.from({ length: 30 }, (_, i) => entry(`vm${i}`, { gpu_vendor: "other", hardware_concurrency: 32 })),
+      ...Array.from({ length: 5 }, (_, i) => entry(`real${i}`, { gpu_vendor: "intel", hardware_concurrency: 4 })),
+    ];
+    for (const key of ["a", "b", "c", "d", "e"]) {
+      expect(selectProfile(index, host, { mode: "rotate", key, topN: 5 }).entry.gpu_vendor).toBe("intel");
+    }
+  });
+
+  it("keeps the order on a host with a real card: same vendor > other real vendor > no real vendor", () => {
+    const same = scoreProfile(entry("i", { gpu_vendor: "intel" }), HOST);
+    const otherReal = scoreProfile(entry("n", { gpu_vendor: "nvidia" }), HOST);
+    const virtual = scoreProfile(entry("v", { gpu_vendor: "other" }), HOST);
+    expect(same).toBeGreaterThan(otherReal);
+    expect(otherReal).toBeGreaterThan(virtual);
   });
 
   it("treats a missing renderer as unknown rather than guessing", () => {

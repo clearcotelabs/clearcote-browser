@@ -48,10 +48,40 @@ public class ProfileLibTests
     [InlineData("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)", "apple")]
     [InlineData("Google SwiftShader", "software")]
     [InlineData("llvmpipe (LLVM 15.0.7, 256 bits)", "software")]
+    [InlineData("ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)", "software")]
+    [InlineData("ANGLE (VMware, VMware SVGA 3D Direct3D11 vs_5_0 ps_5_0, D3D11)", "other")]
+    [InlineData("ANGLE (Unknown, VirtualBox Graphics Adapter (WDDM) Direct3D9Ex vs_3_0 ps_3_0, VBoxDispD3D-x86.dll)", "other")]
+    [InlineData("Graphics", "other")]
     [InlineData("", "unknown")]
     [InlineData(null, "unknown")]
     public void GpuVendorClass_ClassifiesRealStrings(string? renderer, string expected)
         => Assert.Equal(expected, ProfileLib.GpuVendorClass(renderer));
+
+    // 2026-11-29: a GPU-less Windows server measured "other" and scored VMware / VirtualBox personas as a perfect
+    // GPU match; DataDome refused every one of them. A real vendor must win on such a host.
+    [Theory]
+    [InlineData("other")]
+    [InlineData("software")]
+    [InlineData("unknown")]
+    public void ScoreProfile_GpuLessHost_NeverPrefersAVirtualPersona(string hostGpu)
+    {
+        var host = Host();
+        host.GpuVendor = hostGpu;
+        var real = ProfileLib.ScoreProfile(Entry("intel"), host);
+        Assert.True(real > ProfileLib.ScoreProfile(Entry("vm", e => e.GpuVendor = "other"), host));
+        Assert.True(real > ProfileLib.ScoreProfile(Entry("sw", e => e.GpuVendor = "software"), host));
+        Assert.True(real > ProfileLib.ScoreProfile(Entry("unread", e => e.GpuVendor = "unknown"), host));
+    }
+
+    [Fact]
+    public void ScoreProfile_RealCardHost_KeepsOrder()
+    {
+        var same = ProfileLib.ScoreProfile(Entry("i"), Host());
+        var otherReal = ProfileLib.ScoreProfile(Entry("n", e => e.GpuVendor = "nvidia"), Host());
+        var virtualGpu = ProfileLib.ScoreProfile(Entry("v", e => e.GpuVendor = "other"), Host());
+        Assert.True(same > otherReal);
+        Assert.True(otherReal > virtualGpu);
+    }
 
     [Fact]
     public void Eligible_RejectsMismatchedOs()
