@@ -428,6 +428,36 @@ public static class LaunchOpts
         return new List<string> { "--disable-features=WebBluetooth" };
     }
 
+    /// <summary>Chromium's feature name for FedCM, the browser's own "Sign in with ..." prompt.</summary>
+    public const string FedCmFeature = "FedCm";
+
+    /// <summary>FedCM back on, as in stock Chrome.</summary>
+    /// <remarks>
+    /// The de-Googled base the engine is built on switches the <c>FedCm</c> feature off. A page's
+    /// passive <c>navigator.credentials.get({identity})</c> then fetches nothing from the identity
+    /// provider and the console says "FedCM was disabled in flags." Page JavaScript cannot tell (the
+    /// same rejection as a dismissed prompt), but the provider's server can: stock Chrome fetches
+    /// /.well-known/web-identity, the config, the accounts and the client metadata, and the engine
+    /// fetched none of them, on every profile and every site. Measured 2026-11-28 on r68 against
+    /// Chrome 158 with a local identity provider: with this switch the engine matched stock in
+    /// 9 steps x 3 runs. <c>FedCm</c> is Chromium's own feature name, so nothing is gated on the engine.
+    /// Nothing when the caller's own args switch the feature off (<c>--disable-features=FedCm</c>):
+    /// the caller's switch wins. Measured on r68, that switch makes the call reject at once with
+    /// NotSupportedError ("FedCM is not supported."), which no stock Chrome does, so it is not a way
+    /// to look like a Chrome whose user blocked "Third-party sign-in".
+    /// </remarks>
+    public static List<string> FedCmArgs(IEnumerable<string>? userArgs = null)
+    {
+        const string prefix = "--disable-features=";
+        foreach (var a in userArgs ?? System.Array.Empty<string>())
+        {
+            if (a is null || !a.StartsWith(prefix, System.StringComparison.Ordinal)) continue;
+            foreach (var f in a[prefix.Length..].Split(','))
+                if (f.Trim() == FedCmFeature) return new List<string>();
+        }
+        return new List<string> { "--enable-features=" + FedCmFeature };
+    }
+
     public static List<string> WebrtcDefaultDenyArgs(IEnumerable<string> args, string? webrtcIp = null)
     {
         if (args.Any(a => a.StartsWith("--webrtc-ip-handling-policy")

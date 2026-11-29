@@ -468,6 +468,36 @@ def web_bluetooth_args(claimed_platform=None):
     return ["--disable-features=WebBluetooth"]
 
 
+#: Chromium's feature name for FedCM, the browser's own "Sign in with ..." prompt.
+FEDCM_FEATURE = "FedCm"
+
+
+def fedcm_args(user_args=None):
+    """FedCM back on, as in stock Chrome.
+
+    The de-Googled base the engine is built on switches the ``FedCm`` feature off. A page's passive
+    ``navigator.credentials.get({identity})`` then fetches nothing from the identity provider and
+    the console says "FedCM was disabled in flags." Page JavaScript cannot tell (the same rejection
+    as a dismissed prompt), but the provider's server can: stock Chrome fetches
+    /.well-known/web-identity, the config, the accounts and the client metadata, and the engine
+    fetched none of them, on every profile and every site. Measured 2026-11-28 on r68 against
+    Chrome 158 with a local identity provider: with this switch the engine matched stock in
+    9 steps x 3 runs.
+
+    ``FedCm`` is Chromium's own feature name, so there is nothing to gate on the engine.
+
+    Nothing when the caller's own args switch the feature off (``--disable-features=FedCm``): the
+    caller's switch wins. Measured on r68, that switch makes the call reject at once with
+    NotSupportedError ("FedCM is not supported."), which no stock Chrome does, so it is not a way
+    to look like a Chrome whose user blocked "Third-party sign-in"."""
+    prefix = "--disable-features="
+    for a in user_args or ():
+        if isinstance(a, str) and a.startswith(prefix):
+            if FEDCM_FEATURE in [f.strip() for f in a[len(prefix):].split(",")]:
+                return []
+    return ["--enable-features=" + FEDCM_FEATURE]
+
+
 def webrtc_default_deny_args(args, webrtc_ip=None):
     """Default WebRTC to disable_non_proxied_udp, so no UDP can egress around the proxy.
 

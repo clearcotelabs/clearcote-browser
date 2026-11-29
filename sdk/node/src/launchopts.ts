@@ -438,6 +438,36 @@ export function webBluetoothArgs(claimedPlatform?: string): string[] {
   return ["--disable-features=WebBluetooth"];
 }
 
+/**
+ * FedCM (the browser's own "Sign in with ..." prompt) back on, as in stock Chrome.
+ *
+ * The de-Googled base the engine is built on switches the `FedCm` feature off. A page's passive
+ * `navigator.credentials.get({identity})` then fetches nothing from the identity provider and the
+ * console says "FedCM was disabled in flags." Page JavaScript cannot tell (the same rejection as a
+ * dismissed prompt), but the provider's server can: stock Chrome fetches /.well-known/web-identity,
+ * the config, the accounts and the client metadata, and the engine fetched none of them, on every
+ * profile and every site. Measured 2026-11-28 on r68 against Chrome 158 with a local identity
+ * provider: with this switch the engine matched stock in 9 steps x 3 runs (same requests, headers,
+ * promise results, console text and account chooser).
+ *
+ * `FedCm` is Chromium's own feature name, so there is nothing to gate on the engine: a build whose
+ * default is already "on" takes it as a no-op.
+ *
+ * Nothing when the caller's own args switch the feature off (`--disable-features=FedCm`): the
+ * caller's switch wins. Measured on r68, that switch makes the call reject at once with
+ * NotSupportedError ("FedCM is not supported."), which no stock Chrome does, so it is not a way to
+ * look like a Chrome whose user blocked "Third-party sign-in".
+ */
+export const FEDCM_FEATURE = "FedCm";
+
+export function fedcmArgs(userArgs: readonly string[] = []): string[] {
+  const prefix = "--disable-features=";
+  const off = userArgs.some(
+    (a) => typeof a === "string" && a.startsWith(prefix) && a.slice(prefix.length).split(",").some((f) => f.trim() === FEDCM_FEATURE),
+  );
+  return off ? [] : [`--enable-features=${FEDCM_FEATURE}`];
+}
+
 export function webrtcDefaultDenyArgs(args: string[], _webrtcIp?: unknown): string[] {
   if (args.some((a) => a.startsWith("--webrtc-ip-handling-policy") || a.startsWith("--force-webrtc-ip-handling-policy"))) {
     return [];

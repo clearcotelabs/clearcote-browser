@@ -601,6 +601,27 @@ function disabledFeatures(args: string[]): string[] {
   return found[0].slice("--disable-features=".length).split(",");
 }
 
+describe("FedCM is on by default, as in stock Chrome", () => {
+  const enabled = (args: string[]) =>
+    args.filter((a) => a.startsWith("--enable-features=")).flatMap((a) => a.slice("--enable-features=".length).split(","));
+  for (const platform of ["windows", "linux"] as const) {
+    it(`launch() under a ${platform} claim enables the FedCm feature`, async () => {
+      const browser = await launch({ ...base(), fingerprint: "s1", platform });
+      const args = stub.launches.at(-1)!.opts.args as string[];
+      expect(args.filter((a) => a.startsWith("--enable-features="))).toHaveLength(1);
+      expect(enabled(args)).toContain("FedCm");
+      await browser.close();
+    });
+  }
+  it("a caller's --disable-features=FedCm keeps it off", async () => {
+    const browser = await launch({ ...base(), fingerprint: "s1", platform: "windows", args: ["--disable-features=FedCm"] });
+    const args = stub.launches.at(-1)!.opts.args as string[];
+    expect(enabled(args)).not.toContain("FedCm");
+    expect(disabledFeatures(args)).toContain("FedCm");
+    await browser.close();
+  });
+});
+
 describe("Playwright's --disable-features is replaced without ThirdPartyStoragePartitioning", () => {
   // Measured on r30 vs genuine Chrome 154: with Playwright's switch a cross-site iframe read the
   // top-level site's storage, or got a SecurityError from localStorage with third-party cookies

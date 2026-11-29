@@ -84,6 +84,7 @@ from ._launchopts import (  # noqa: F401  (web_bluetooth_args re-exported for te
     runtime_bindings_args,
     stock_runtime_args,
     web_bluetooth_args,
+    fedcm_args,
     webrtc_default_deny_args,
     webrtc_direct_stun_args,
 )
@@ -801,6 +802,8 @@ def _prepare(kwargs):
     # it under a Linux claim, which genuine Chrome on Linux does not. The host is never consulted;
     # whichever switch agrees with this build's default is a no-op. See web_bluetooth_args.
     base += web_bluetooth_args(persona_platform(fp))
+    # The browser's own sign-in prompt, on as in stock Chrome (the base build switches it off).
+    base += fedcm_args(user)
     # Playwright disables third-party storage partitioning, which genuine Chrome never does; re-emit
     # its list without that entry as the last --disable-features. See playwright_feature_override_args.
     if not direct_launch:

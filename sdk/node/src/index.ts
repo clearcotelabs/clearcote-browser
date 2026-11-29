@@ -62,6 +62,7 @@ import {
   socks5UdpArgs,
   udpRelayOrFallback,
   webBluetoothArgs,
+  fedcmArgs,
   webrtcDefaultDenyArgs,
   webrtcDirectStunArgs,
   DEFAULT_IGNORED_ARGS,
@@ -593,6 +594,8 @@ function assembleArgs(
     ...webBluetoothArgs(
       fpArgs.find((a) => a.startsWith("--fingerprint-platform="))?.slice("--fingerprint-platform=".length),
     ),
+    // The browser's own sign-in prompt, on as in stock Chrome (the base build switches it off). See fedcmArgs.
+    ...fedcmArgs(userArgs),
   ];
   // DEFAULT FLIPPED IN 0.23.0 — opt IN to disabling, rather than opt out.
   //

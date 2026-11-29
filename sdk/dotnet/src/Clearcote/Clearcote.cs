@@ -783,6 +783,8 @@ public static partial class Clearcote
         const string platFlag = "--fingerprint-platform=";
         baseList.AddRange(LaunchOpts.WebBluetoothArgs(
             fpArgs.Find(a => a.StartsWith(platFlag, System.StringComparison.Ordinal))?[platFlag.Length..]));
+        // The browser's own sign-in prompt, on as in stock Chrome (the base build switches it off).
+        baseList.AddRange(LaunchOpts.FedCmArgs(userArgs));
         // DEFAULT FLIPPED IN 0.23.0 — opt IN to disabling, rather than opt out.
         //
         // Disabling Topics/FLEDGE/Shared Storage/Fenced Frames is coherent for a de-Googled

@@ -8,6 +8,7 @@ import {
   warnUnsupportedEngineOptions,
   mergeFeatureFlags,
   webBluetoothArgs,
+  fedcmArgs,
   privacySandboxArgs,
   chromeSeedArgs,
   CHROME_SEED_DISABLED_FEATURES,
@@ -291,6 +292,28 @@ describe("resolveProxy", () => {
 // real Windows Chrome produces), while a Windows build under a LINUX claim exposes
 // navigator.bluetooth, which genuine Chrome 154 on Linux does not have (measured 2026-10-04).
 // The switch is therefore derived from the CLAIM alone, on every host.
+// FedCM: the de-Googled base switches the FedCm feature off, so the engine fetched nothing from an
+// identity provider where stock Chrome fetches four files (measured on r68 against Chrome 158). The
+// SDK turns it back on unless the caller's own args switch it off.
+describe("fedcmArgs", () => {
+  it("enables the FedCm feature by default", () => {
+    expect(fedcmArgs()).toEqual(["--enable-features=FedCm"]);
+    expect(fedcmArgs(["--lang=fi", "--disable-features=Translate"])).toEqual(["--enable-features=FedCm"]);
+  });
+  it("adds nothing when the caller disables it, alone or in a list", () => {
+    expect(fedcmArgs(["--disable-features=FedCm"])).toEqual([]);
+    expect(fedcmArgs(["--mute-audio", "--disable-features=Translate, FedCm ,Foo"])).toEqual([]);
+  });
+  it("is not fooled by a feature that only starts with the name, or by the caller's own enable", () => {
+    expect(fedcmArgs(["--disable-features=FedCmAutoSelectedFlag"])).toEqual(["--enable-features=FedCm"]);
+    expect(fedcmArgs(["--enable-features=FedCm"])).toEqual(["--enable-features=FedCm"]);
+  });
+  it("folds into the one --enable-features next to Web Bluetooth", () => {
+    const merged = mergeFeatureFlags([...webBluetoothArgs("windows"), "--mute-audio", ...fedcmArgs()]);
+    expect(merged.filter((a) => a.startsWith("--enable-features="))).toEqual(["--enable-features=WebBluetooth,FedCm"]);
+  });
+});
+
 describe("webBluetoothArgs", () => {
   const realPlatform = process.platform;
   const setPlatform = (p: string) =>

@@ -606,6 +606,28 @@ def test_release_channel_reaches_every_pro_download_path(monkeypatch):
 # cross-site iframe then read the top-level site's storage, or got a SecurityError from localStorage
 # with third-party cookies blocked -- genuine gives it an empty partition either way.
 
+def _enabled_features(args):
+    out = []
+    for a in args:
+        if a.startswith("--enable-features="):
+            out += a.split("=", 1)[1].split(",")
+    return out
+
+
+@pytest.mark.parametrize("platform", ["windows", "linux"])
+def test_launch_enables_fedcm_as_stock_chrome_has_it(prepared, platform):
+    _exe, args, _pw, *_ = prepared(NEW, fingerprint="s1", platform=platform, headless=True)
+    assert len([a for a in args if a.startswith("--enable-features=")]) == 1
+    assert "FedCm" in _enabled_features(args)
+
+
+def test_launch_leaves_fedcm_off_when_the_caller_disables_it(prepared):
+    _exe, args, _pw, *_ = prepared(NEW, fingerprint="s1", platform="windows", headless=True,
+                                   args=["--disable-features=FedCm"])
+    assert "FedCm" not in _enabled_features(args)
+    assert "FedCm" in _only_disable_features(args)
+
+
 def _only_disable_features(args):
     found = [a for a in args if a.startswith("--disable-features=")]
     assert len(found) == 1, found

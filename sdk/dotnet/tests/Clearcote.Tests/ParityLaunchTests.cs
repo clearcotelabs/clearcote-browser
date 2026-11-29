@@ -335,6 +335,33 @@ public class ParityLaunchTests : IDisposable
     [Theory]
     [InlineData("windows")]
     [InlineData("linux")]
+    public void Launch_enables_fedcm_as_stock_chrome_has_it(string platform)
+    {
+        var exe = FakeEngine(AllGated.Select(s => s[2..]));
+        var args = Clearcote.AssembleArgs(Fingerprint.Args(new FingerprintOptions { Fingerprint = "s1", Platform = platform }),
+            new(), new(), null, null, Array.Empty<string>(), null, false,
+            new Clearcote.EngineExtras(exe, false, true, null, null, ViaPlaywright: true));
+        var enables = args.Where(a => a.StartsWith("--enable-features=", StringComparison.Ordinal)).ToList();
+        Assert.Single(enables);
+        Assert.Contains("FedCm", enables[0]["--enable-features=".Length..].Split(','));
+    }
+
+    [Fact]
+    public void Launch_leaves_fedcm_off_when_the_caller_disables_it()
+    {
+        var exe = FakeEngine(AllGated.Select(s => s[2..]));
+        var args = Clearcote.AssembleArgs(Fingerprint.Args(new FingerprintOptions { Fingerprint = "s1", Platform = "windows" }),
+            new(), new(), null, null, new[] { "--disable-features=FedCm" }, null, false,
+            new Clearcote.EngineExtras(exe, false, true, null, null, ViaPlaywright: true));
+        var enabled = args.Where(a => a.StartsWith("--enable-features=", StringComparison.Ordinal))
+            .SelectMany(a => a["--enable-features=".Length..].Split(','));
+        Assert.DoesNotContain("FedCm", enabled);
+        Assert.Contains("FedCm", OnlyDisableFeatures(args));
+    }
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("linux")]
     public void Launch_replaces_playwrights_list_without_partitioning(string platform)
     {
         var exe = FakeEngine(AllGated.Select(s => s[2..]));

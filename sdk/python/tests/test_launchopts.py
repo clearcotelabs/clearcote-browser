@@ -279,6 +279,30 @@ def test_web_bluetooth_folds_into_one_enable_features(monkeypatch):
     assert "WebBluetooth" in enables[0] and "SomethingElse" in enables[0]
 
 
+# FedCM: the de-Googled base switches the FedCm feature off, so the engine fetched nothing from an
+# identity provider where stock Chrome fetches four files (measured on r68 against Chrome 158). The
+# SDK turns it back on unless the caller's own args switch it off.
+def test_fedcm_args_enable_the_feature_by_default():
+    assert _lo.fedcm_args() == ["--enable-features=FedCm"]
+    assert _lo.fedcm_args(None) == ["--enable-features=FedCm"]
+    assert _lo.fedcm_args(["--lang=fi", "--disable-features=Translate"]) == ["--enable-features=FedCm"]
+
+
+def test_fedcm_args_add_nothing_when_the_caller_disables_it():
+    assert _lo.fedcm_args(["--disable-features=FedCm"]) == []
+    assert _lo.fedcm_args(["--mute-audio", "--disable-features=Translate, FedCm ,Foo"]) == []
+
+
+def test_fedcm_args_match_the_whole_feature_name_only():
+    assert _lo.fedcm_args(["--disable-features=FedCmAutoSelectedFlag"]) == ["--enable-features=FedCm"]
+    assert _lo.fedcm_args(["--enable-features=FedCm"]) == ["--enable-features=FedCm"]
+
+
+def test_fedcm_folds_into_one_enable_features_next_to_web_bluetooth():
+    merged = _lo.merge_feature_flags(_lo.web_bluetooth_args("windows") + ["--mute-audio"] + _lo.fedcm_args())
+    assert [a for a in merged if a.startswith("--enable-features=")] == ["--enable-features=WebBluetooth,FedCm"]
+
+
 def test_web_bluetooth_disable_folds_into_one_disable_features(monkeypatch):
     """Same hazard on the other side: the Linux-claim switch is a --disable-features, and
     Chromium honours only the last of those too."""
