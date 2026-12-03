@@ -51,6 +51,8 @@ FINGERPRINT_KEYS = (
     # The two INDEPENDENT halves of the bundles above (engine >= Chromium 150 r12).
     "gpu_string_spoof",
     "canvas_noise",
+    # r70: WebGL readback noise off on its own (canvas 2D noise stays).
+    "webgl_noise",
     # r57 noise style: flat-area noise (r56 style) and the WebGL partial-read margin.
     "flat_area_noise",
     "webgl_read_margin",
@@ -582,6 +584,14 @@ def fingerprint_args(opts):
     # Requires engine >= 150 r12; inert on older builds.
     if opts.get("canvas_noise") is False:
         args.append("--disable-canvas-noise")
+    # webgl_noise=False turns OFF the noise on WebGL readback only: readPixels (also into a pixel-pack
+    # buffer), a WebGL canvas's toDataURL/toBlob, and a WebGL canvas copied into a 2D canvas. Those then
+    # return what the graphics card rendered. Canvas 2D noise stays -- the other half of
+    # canvas_noise=False; both off equals fingerprint_noise=False. Default (unset/True) keeps the noise.
+    # Needs engine r70; on an older engine gate_engine_switches drops it WITH a warning, since that
+    # engine would quietly keep the WebGL noise.
+    if opts.get("webgl_noise") is False:
+        args.append("--disable-webgl-noise")
     # flat_area_noise=True restores the r56 noise style: flat areas inside a canvas/WebGL read are
     # noised too. From engine r57 the default leaves a pixel alone when one of its four neighbours
     # has the same colour, so a solid shape reads back exactly as drawn (checkers that hash one,

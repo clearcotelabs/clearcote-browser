@@ -1046,11 +1046,14 @@ export const GATED_ENGINE_SWITCHES: Readonly<Record<string, string>> = {
   // r60: one canvas/WebGL noise seed per profile. Warned, not quiet: an older engine would keep
   // per-site noise, the opposite of what was asked.
   "--fingerprint-noise-per-profile": "noisePerProfile: true",
+  // r70: WebGL readback noise off on its own. Warned: an older engine would keep the WebGL noise.
+  "--disable-webgl-noise": "webglNoise: false",
 };
 
 /** The engine a {@link GATED_ENGINE_SWITCHES} entry needs, named in its warning, when it is not 152 r22. */
 export const GATED_ENGINE_SWITCH_MINIMUM: Readonly<Record<string, string>> = {
   "--fingerprint-noise-per-profile": "r60",
+  "--disable-webgl-noise": "r70",
 };
 
 /**
@@ -1068,7 +1071,7 @@ export const QUIET_GATED_ENGINE_SWITCHES: readonly string[] = [
 ];
 
 /**
- * Drop any 152 r22+ switch (r60+ for noisePerProfile) the engine that will run does not implement, with a warning.
+ * Drop any 152 r22+ switch (r60+ for noisePerProfile, r70+ for webglNoise) the engine that will run does not implement, with a warning.
  *
  * Chromium ignores unknown switches silently, so an older engine would launch without the feature
  * and without saying so. Detection is the same NUL-delimited literal probe as {@link engineSupportsSwitch}.

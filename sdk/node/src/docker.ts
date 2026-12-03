@@ -142,7 +142,7 @@ const INT_ENV: Record<string, string> = {
 const FLOAT_ENV: Record<string, string> = { devicePixelRatio: "CC_DEVICE_PIXEL_RATIO" };
 const BOOL_ENV: Record<string, string> = {
   lightStealth: "CC_LIGHT_STEALTH", disableGpuFingerprint: "CC_DISABLE_GPU_FINGERPRINT",
-  fingerprintNoise: "CC_FINGERPRINT_NOISE", canvasNoise: "CC_CANVAS_NOISE", gpuStringSpoof: "CC_GPU_STRING_SPOOF",
+  fingerprintNoise: "CC_FINGERPRINT_NOISE", canvasNoise: "CC_CANVAS_NOISE", webglNoise: "CC_WEBGL_NOISE", gpuStringSpoof: "CC_GPU_STRING_SPOOF",
   flatAreaNoise: "CC_FLAT_AREA_NOISE", webglReadMargin: "CC_WEBGL_READ_MARGIN",
   noisePerProfile: "CC_NOISE_PER_PROFILE",
 };

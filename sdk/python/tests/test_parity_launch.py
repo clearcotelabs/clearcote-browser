@@ -243,6 +243,17 @@ def test_gate_drops_noise_per_profile_with_r60_warning(tmp_path):
     assert args == ["--fingerprint-noise-per-profile"] and notes == []
 
 
+def test_gate_drops_webgl_noise_before_r70_with_a_warning_naming_r70(tmp_path):
+    with pytest.warns(UserWarning) as rec:
+        args, notes = gate_engine_switches(fake_engine(tmp_path, ["disable-canvas-noise"]),
+                                           ["--foo", "--disable-webgl-noise", "--disable-canvas-noise"], quiet=False)
+    assert args == ["--foo", "--disable-canvas-noise"]
+    assert notes == ["clearcote: webgl_noise=False needs engine r70 or newer; this engine ignores it, so it was not applied."]
+    assert len(rec) == 1
+    args, notes = gate_engine_switches(fake_engine(tmp_path, ["disable-webgl-noise"]), ["--disable-webgl-noise"], quiet=False)
+    assert args == ["--disable-webgl-noise"] and notes == []
+
+
 def test_gate_silent_under_quiet_but_reports(tmp_path):
     exe = fake_engine(tmp_path, [])
     with warnings.catch_warnings(record=True) as caught:

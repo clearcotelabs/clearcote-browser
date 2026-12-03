@@ -198,6 +198,15 @@ export interface FingerprintOptions {
    */
   canvasNoise?: boolean;
   /**
+   * `false` turns off the noise on WebGL readback only: `readPixels` (also into a pixel-pack buffer), a
+   * WebGL canvas's `toDataURL`/`toBlob`, and a WebGL canvas copied into a 2D canvas. Those then return
+   * what the graphics card rendered. Canvas 2D noise stays: this is the other half of
+   * `canvasNoise: false`, and both off equals `fingerprintNoise: false`. Default keeps the noise. Needs
+   * engine r70; on an older engine it is dropped with a warning, because that engine would quietly keep
+   * the WebGL noise.
+   */
+  webglNoise?: boolean;
+  /**
    * Noise style for canvas and WebGL readback. From engine r57 a pixel that equals one of its four
    * neighbours is never changed, so flat areas (a solid shape, a filled block) read back exactly as
    * drawn, as on real hardware; noise lands on edges, text and gradients only. `true` restores the
@@ -298,6 +307,7 @@ export const FINGERPRINT_KEYS: (keyof FingerprintOptions)[] = [
   "fingerprintNoise",
   "gpuStringSpoof",
   "canvasNoise",
+  "webglNoise",
   "flatAreaNoise",
   "webglReadMargin",
   "noisePerProfile",
@@ -749,6 +759,9 @@ export function fingerprintArgs(o: FingerprintOptions): string[] {
   // The two INDEPENDENT halves of the bundles above (engine >= Chromium 150 r12).
   if (o.gpuStringSpoof === false) args.push("--disable-gpu-string-spoof");
   if (o.canvasNoise === false) args.push("--disable-canvas-noise");
+  // r70+: WebGL readback noise off on its own. Dropped WITH a warning on older engines by
+  // gateEngineSwitches (they would silently keep the WebGL noise).
+  if (o.webglNoise === false) args.push("--disable-webgl-noise");
   // r57+: dropped without a warning on older engines by gateEngineSwitches (they already noise flat
   // areas and have no read margin to turn off).
   if (o.flatAreaNoise === true) args.push("--fingerprint-noise-flat-areas");

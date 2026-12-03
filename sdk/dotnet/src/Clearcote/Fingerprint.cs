@@ -145,6 +145,15 @@ public class FingerprintOptions
     public bool? CanvasNoise { get; set; }
 
     /// <summary>
+    /// <c>false</c> turns off the noise on WebGL readback only: readPixels (also into a pixel-pack buffer), a
+    /// WebGL canvas's toDataURL/toBlob, and a WebGL canvas copied into a 2D canvas. Those then return what
+    /// the graphics card rendered. Canvas 2D noise stays: the other half of <c>CanvasNoise = false</c>; both
+    /// off equals <c>FingerprintNoise = false</c>. Default keeps the noise. Needs engine r70; on an older
+    /// engine it is dropped with a warning, because that engine would quietly keep the WebGL noise.
+    /// </summary>
+    public bool? WebglNoise { get; set; }
+
+    /// <summary>
     /// Noise style for canvas and WebGL readback. From engine r57 a pixel that equals one of its four
     /// neighbours is never changed, so flat areas read back exactly as drawn and noise lands on edges,
     /// text and gradients only. <c>true</c> restores the r56 style, where flat areas are noised too
@@ -589,6 +598,8 @@ public static class Fingerprint
         // The two INDEPENDENT halves of the bundles above (engine >= Chromium 150 r12).
         if (o.GpuStringSpoof == false) args.Add("--disable-gpu-string-spoof");
         if (o.CanvasNoise == false) args.Add("--disable-canvas-noise");
+        // r70: WebGL readback noise off on its own; dropped WITH a warning on older engines by GateEngineSwitches.
+        if (o.WebglNoise == false) args.Add("--disable-webgl-noise");
         // r57 noise style; dropped without a warning on older engines by GateEngineSwitches.
         if (o.FlatAreaNoise == true) args.Add("--fingerprint-noise-flat-areas");
         if (o.WebglReadMargin == false) args.Add("--fingerprint-webgl-no-read-margin");

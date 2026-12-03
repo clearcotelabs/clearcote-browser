@@ -1091,11 +1091,14 @@ GATED_ENGINE_SWITCHES = {
     # r60: one canvas/WebGL noise seed per profile. Warned, not quiet: an older engine would keep
     # per-site noise, the opposite of what was asked.
     "--fingerprint-noise-per-profile": "noise_per_profile=True",
+    # r70: WebGL readback noise off on its own. Warned: an older engine would keep the WebGL noise.
+    "--disable-webgl-noise": "webgl_noise=False",
 }
 
 # The engine a GATED_ENGINE_SWITCHES entry needs, named in its warning, when it is not 152 r22.
 GATED_ENGINE_SWITCH_MINIMUM = {
     "--fingerprint-noise-per-profile": "r60",
+    "--disable-webgl-noise": "r70",
 }
 
 # Third-party cookie switches, dropped WITHOUT a warning on an engine that lacks them. Every launch
@@ -1112,7 +1115,7 @@ QUIET_GATED_ENGINE_SWITCHES = (
 
 
 def gate_engine_switches(exe, args, quiet=False):
-    """Drop any 152 r22+ switch (r60+ for noise_per_profile) the engine that will run does not
+    """Drop any 152 r22+ switch (r60+ for noise_per_profile, r70+ for webgl_noise) the engine that will run does not
     implement, with a warning.
 
     Chromium ignores unknown switches silently, so an older engine would launch without the feature

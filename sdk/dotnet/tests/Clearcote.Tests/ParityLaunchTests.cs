@@ -259,6 +259,18 @@ public class ParityLaunchTests : IDisposable
     }
 
     [Fact]
+    public void Gate_drops_WebglNoise_before_r70_with_a_warning_naming_r70()
+    {
+        var (old, warnings) = LaunchOpts.GateEngineSwitches(FakeEngine(new[] { "disable-canvas-noise" }),
+            new[] { "--foo", "--disable-webgl-noise", "--disable-canvas-noise" }, quiet: true);
+        Assert.Equal(new[] { "--foo", "--disable-canvas-noise" }, old);
+        Assert.Equal(new[] { "clearcote: WebglNoise = false needs engine r70 or newer; this engine ignores it, so it was not applied." }, warnings);
+        var (r70, w70) = LaunchOpts.GateEngineSwitches(FakeEngine(new[] { "disable-webgl-noise" }), new[] { "--disable-webgl-noise" }, quiet: true);
+        Assert.Equal(new[] { "--disable-webgl-noise" }, r70);
+        Assert.Empty(w70);
+    }
+
+    [Fact]
     public void Gate_is_silent_under_quiet_but_still_reports()
     {
         var exe = FakeEngine(Array.Empty<string>());

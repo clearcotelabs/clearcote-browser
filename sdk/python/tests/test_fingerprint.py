@@ -187,6 +187,16 @@ def test_r57_noise_style_options():
     assert fingerprint_args({"flat_area_noise": False, "webgl_read_margin": True}) == fingerprint_args({})
 
 
+def test_webgl_noise_off_is_its_own_switch():
+    assert "--disable-webgl-noise" in fingerprint_args({"webgl_noise": False})
+    # Only a real False turns it off (0 is not False), and the default adds nothing.
+    assert "--disable-webgl-noise" not in fingerprint_args({"webgl_noise": 0})
+    assert fingerprint_args({"webgl_noise": True}) == fingerprint_args({})
+    # Independent of the canvas half and of the wide switch.
+    only = fingerprint_args({"webgl_noise": False})
+    assert "--disable-canvas-noise" not in only and "--disable-fingerprint-noise" not in only
+
+
 def test_noise_per_profile_option():
     assert "--fingerprint-noise-per-profile" in fingerprint_args({"noise_per_profile": True})
     assert "--fingerprint-noise-per-profile" not in fingerprint_args({})

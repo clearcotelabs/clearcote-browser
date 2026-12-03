@@ -1071,12 +1071,15 @@ public static class LaunchOpts
         // r60: one canvas/WebGL noise seed per profile. Warned, not quiet: an older engine would keep
         // per-site noise, the opposite of what was asked.
         ["--fingerprint-noise-per-profile"] = "NoisePerProfile = true",
+        // r70: WebGL readback noise off on its own. Warned: an older engine would keep the WebGL noise.
+        ["--disable-webgl-noise"] = "WebglNoise = false",
     };
 
     /// The engine a <see cref="GatedEngineSwitches"/> entry needs, named in its warning, when it is not 152 r22.
     public static readonly IReadOnlyDictionary<string, string> GatedEngineSwitchMinimum = new Dictionary<string, string>
     {
         ["--fingerprint-noise-per-profile"] = "r60",
+        ["--disable-webgl-noise"] = "r70",
     };
 
     /// Third-party cookie switches, dropped WITHOUT a warning on an engine that lacks them. Every
@@ -1091,7 +1094,7 @@ public static class LaunchOpts
         "--fingerprint-noise-flat-areas", "--fingerprint-webgl-no-read-margin",
     };
 
-    /// Drop any 152 r22+ switch (r60+ for NoisePerProfile) the engine that will run does not implement, with a warning.
+    /// Drop any 152 r22+ switch (r60+ for NoisePerProfile, r70+ for WebglNoise) the engine that will run does not implement, with a warning.
     /// Chromium ignores unknown switches silently, so an older engine would otherwise launch without
     /// the feature and without saying so.
     public static (List<string> Args, List<string> Warnings) GateEngineSwitches(string? exe, IEnumerable<string> args, bool quiet = false)

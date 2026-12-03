@@ -144,6 +144,12 @@ describe("fingerprintArgs", () => {
     expect(fingerprintArgs({ flatAreaNoise: false, webglReadMargin: true })).toEqual(fingerprintArgs({}));
     expect(fingerprintArgs({})).not.toContain("--fingerprint-noise-flat-areas");
     expect(fingerprintArgs({})).not.toContain("--fingerprint-webgl-no-read-margin");
+    // r70: WebGL noise off on its own, independent of the canvas half and of the wide switch.
+    const webglOff = fingerprintArgs({ webglNoise: false });
+    expect(webglOff).toContain("--disable-webgl-noise");
+    expect(webglOff).not.toContain("--disable-canvas-noise");
+    expect(webglOff).not.toContain("--disable-fingerprint-noise");
+    expect(fingerprintArgs({ webglNoise: true })).toEqual(fingerprintArgs({}));
   });
 
   it("maps noisePerProfile to --fingerprint-noise-per-profile, absent by default", () => {

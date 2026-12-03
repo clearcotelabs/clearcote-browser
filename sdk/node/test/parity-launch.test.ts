@@ -209,6 +209,15 @@ describe("gateEngineSwitches", () => {
     expect(r60.warnings).toEqual([]);
   });
 
+  it("drops webglNoise: false before r70 with a warning naming r70", () => {
+    const old = gateEngineSwitches(fakeEngine(["disable-canvas-noise"]), ["--foo", "--disable-webgl-noise", "--disable-canvas-noise"], true);
+    expect(old.args).toEqual(["--foo", "--disable-canvas-noise"]);
+    expect(old.warnings).toEqual(["clearcote: webglNoise: false needs engine r70 or newer; this engine ignores it, so it was not applied."]);
+    const r70 = gateEngineSwitches(fakeEngine(["disable-webgl-noise"]), ["--disable-webgl-noise"], true);
+    expect(r70.args).toEqual(["--disable-webgl-noise"]);
+    expect(r70.warnings).toEqual([]);
+  });
+
   it("is silent under quiet but still reports the warnings", () => {
     const exe = fakeEngine([]);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

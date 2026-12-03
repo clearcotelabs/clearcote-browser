@@ -123,7 +123,7 @@ public static class Multiplex
     };
     private static readonly string[] BooleanKeys =
     {
-        "lightStealth", "realComputer", "realGpuHost", "disableGpuFingerprint", "fingerprintNoise", "gpuStringSpoof", "canvasNoise", "flatAreaNoise", "webglReadMargin", "noisePerProfile",
+        "lightStealth", "realComputer", "realGpuHost", "disableGpuFingerprint", "fingerprintNoise", "gpuStringSpoof", "canvasNoise", "webglNoise", "flatAreaNoise", "webglReadMargin", "noisePerProfile",
         "fingerprintVoices", "allowThirdPartyCookies", "transparentProxy", "socks5Udp",
     };
     private static readonly string[] StringKeys =

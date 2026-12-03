@@ -141,7 +141,7 @@ internal static class DockerLaunch
     private static readonly Dictionary<string, string> BoolEnv = new()
     {
         ["LightStealth"] = "CC_LIGHT_STEALTH", ["DisableGpuFingerprint"] = "CC_DISABLE_GPU_FINGERPRINT",
-        ["FingerprintNoise"] = "CC_FINGERPRINT_NOISE", ["CanvasNoise"] = "CC_CANVAS_NOISE", ["GpuStringSpoof"] = "CC_GPU_STRING_SPOOF",
+        ["FingerprintNoise"] = "CC_FINGERPRINT_NOISE", ["CanvasNoise"] = "CC_CANVAS_NOISE", ["WebglNoise"] = "CC_WEBGL_NOISE", ["GpuStringSpoof"] = "CC_GPU_STRING_SPOOF",
         ["FlatAreaNoise"] = "CC_FLAT_AREA_NOISE", ["WebglReadMargin"] = "CC_WEBGL_READ_MARGIN",
         ["NoisePerProfile"] = "CC_NOISE_PER_PROFILE",
     };

@@ -119,6 +119,16 @@ public class FingerprintTests
     }
 
     [Fact]
+    public void WebglNoise_off_is_its_own_switch()
+    {
+        var off = Fingerprint.Args(new FingerprintOptions { WebglNoise = false });
+        Assert.Contains("--disable-webgl-noise", off);
+        Assert.DoesNotContain("--disable-canvas-noise", off);
+        Assert.DoesNotContain("--disable-fingerprint-noise", off);
+        Assert.Equal(Fingerprint.Args(new FingerprintOptions()), Fingerprint.Args(new FingerprintOptions { WebglNoise = true }));
+    }
+
+    [Fact]
     public void NoisePerProfile_maps_to_its_switch_and_is_absent_by_default()
     {
         Assert.Contains("--fingerprint-noise-per-profile", Fingerprint.Args(new FingerprintOptions { NoisePerProfile = true }));
