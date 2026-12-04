@@ -142,8 +142,9 @@ public class LicenseParityTests : IDisposable
     }
 
     [Fact]
-    public async Task The_lease_base_does_not_move_the_pro_download()
+    public async Task The_pro_lookup_follows_the_lease_base()
     {
+        // Since 0.72.3 the PRO build lookup goes where the lease calls go; CLEARCOTE_LEASE_API is asked alone.
         if (Release.ProPlatformKey() is null) return;   // no PRO build for this platform
         string? seen = null;
         using var s = new Sandbox().Env("CLEARCOTE_LICENSE_API", null).Env("CLEARCOTE_LEASE_API", "https://lease-env.test")
@@ -154,7 +155,7 @@ public class LicenseParityTests : IDisposable
         {
             await Assert.ThrowsAnyAsync<Exception>(() => Download.ProEnsureBinaryAsync("cc_lic_x",
                 new ProDownloadOptions { CacheDir = Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "cache"), Quiet = true }));
-            Assert.StartsWith("https://www.clearcotelabs.com/api/v1/download/pro?", seen);
+            Assert.StartsWith("https://lease-env.test/api/v1/download/pro?", seen);
         }
         finally { Download.ForgetProMeta(); }
     }
