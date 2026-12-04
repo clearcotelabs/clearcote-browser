@@ -26,7 +26,9 @@ LABEL org.opencontainers.image.title="clearcote" \
 # provides a virtual X display so the browser runs HEADFUL by default (headed Chrome avoids headless-mode
 # tells; see serve.py). libegl1 (with Mesa's EGL) lets a Linux persona render WebGL through Mesa under
 # CC_HEADLESS, with no display. tini runs as PID 1 (see ENTRYPOINT) so processes orphaned inside the
-# container are reaped.
+# container are reaped. libatomic1: the Node binary inside the Playwright Python package (1.65+) links
+# against it, and without it every in-container `from clearcote import launch` dies with "libatomic.so.1:
+# cannot open shared object file"; the `playwright --version` step below fails the build if it goes missing.
 #
 # Fonts. The clearcote release bundles the Windows metric-clone fonts, and the SDK points fontconfig at
 # them with a SELF-CONTAINED config, so nothing under /usr/share/fonts reaches the browser: the emoji and
@@ -37,7 +39,7 @@ LABEL org.opencontainers.image.title="clearcote" \
 # clones and change the Windows widths. Hard links, so nothing is stored twice; fonts-noto-core is then
 # removed (~50 MB, mostly faces we do not use) and the linked files stay.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      xz-utils ca-certificates socat xvfb libegl1 tini \
+      xz-utils ca-certificates socat xvfb libegl1 tini libatomic1 \
       libnss3 libnspr4 libgbm1 libasound2 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
       libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libxext6 libxrender1 libxcb1 \
       libpango-1.0-0 libcairo2 libx11-6 libexpat1 libdbus-1-3 libxi6 libxtst6 \
@@ -67,6 +69,7 @@ ARG CLEARCOTE_SPEC=""
 RUN mkdir -p /opt/xdg-cache \
  && pip install --no-cache-dir "clearcote${CLEARCOTE_SPEC}" \
  && python -c "from clearcote import download; print('binary:', download())" \
+ && python -m playwright --version \
  && useradd -m -u 10001 cc && chown -R cc /opt/xdg-cache
 
 # The engine cache. A licensed container fetches the PRO engine here on first start; declaring
