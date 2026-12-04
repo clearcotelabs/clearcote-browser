@@ -35,13 +35,15 @@ A fresh import prints `WARNING: This key is not certified with a trusted signatu
 ## 2. Check the published checksums
 
 With the signature verified, confirm your download matches the signed checksum. The Windows asset is
-a `.zip`; the Linux asset is a `.tar.xz`:
+a `.zip`; the Linux assets (x64, and arm64 from v0.1.0-pre.26) are a `.tar.xz`:
 
 ```bash
 # Windows
 sha256sum -c clearcote-<version>-windows-x64.zip.sha256
 # Linux
 sha256sum -c clearcote-<version>-linux-x64.tar.xz.sha256
+# Linux arm64 (aarch64)
+sha256sum -c clearcote-<version>-linux-arm64.tar.xz.sha256
 # macOS (arm64) — on macOS use `shasum -a 256 -c`, there is no `sha256sum`
 shasum -a 256 -c clearcote-<version>-macos-arm64.zip.sha256
 ```
@@ -53,6 +55,9 @@ You can also confirm the inner binary against the signed aggregate list:
 unzip -p clearcote-<version>-windows-x64.zip chrome.exe | sha256sum
 # Linux — compare to the chrome line in SHA256SUMS.txt
 tar -xJOf clearcote-<version>-linux-x64.tar.xz chrome | sha256sum
+# Linux arm64 — compare to the linux-arm64-chrome line in SHA256SUMS.txt (its chrome is listed under
+# that label, so it is not mistaken for the x64 chrome line)
+tar -xJOf clearcote-<version>-linux-arm64.tar.xz chrome | sha256sum
 # macOS — compare to the "Chromium Framework" line in SHA256SUMS.txt
 unzip -p clearcote-<version>-macos-arm64.zip \
   "Chromium.app/Contents/Frameworks/Chromium Framework.framework/Versions/<version>/Chromium Framework" \

@@ -851,7 +851,7 @@ public static partial class Clearcote
         catch (PlatformNotSupportedException) { pro = null; }   // an Intel Mac: no build for this CPU
         if (Release.PlatformRelease() is null && pro is null)
             throw new PlatformNotSupportedException(
-                $"Clearcote ships Windows x64, Linux x64 and macOS arm64 binaries — there is no build for this '{Native.OsTag}' machine.\n" +
+                $"Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is no build for this '{Native.OsTag}' machine.\n" +
                 "Run on Windows, Linux or an Apple Silicon Mac (an Intel Mac can use Docker = true), or set ExecutablePath to a compatible binary.\n" +
                 $"(The binary downloaded and verified fine; it is cached at: {exe})");
         throw new FileNotFoundException($"Clearcote binary not found at '{exe}'. Set ExecutablePath / CLEARCOTE_BINARY, or let the SDK auto-download it.", exe);

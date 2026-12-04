@@ -53,7 +53,7 @@ To hear about new builds, click **Watch → Custom → Releases** at the top of 
 | **What it is** | A Chromium distribution (based on ungoogled-chromium) plus a stack of readable source patches |
 | **Works with** | Playwright, Puppeteer, and any tool that speaks the Chrome DevTools Protocol (CDP) |
 | **SDKs** | Python, Node.js / TypeScript, .NET. `launch()` returns a standard Playwright `Browser` |
-| **Runs on** | Windows x64, Linux x64, Docker. Or hosted on our servers, with nothing to install |
+| **Runs on** | Windows x64, Linux x64 and arm64, Docker. Or hosted on our servers, with nothing to install |
 | **License** | BSD-3-Clause for the code and patches. The open build is reproducible from this repo |
 | **Cost** | Open build: free. Latest build: free for one browser at a time with GitHub. Pro: $49/month. Hosted: €1 per GB |
 | **Website** | [clearcotelabs.com](https://www.clearcotelabs.com/?utm_source=github&utm_medium=readme&utm_content=at-a-glance): docs, pricing, the dashboard and hosted browsers |

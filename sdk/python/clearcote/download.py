@@ -38,7 +38,7 @@ import uuid
 import zipfile
 
 from ._promanifest import ProManifestError, verify_pro_manifest
-from .release import RELEASE, REPO, SIGNING_KEY_FPR, platform_release, pro_platform_key
+from .release import RELEASE, REPO, SIGNING_KEY_FPR, open_platform_key, platform_release, pro_platform_key
 
 
 def _log(quiet, msg):
@@ -421,7 +421,8 @@ def _download(url, dest, expected_size, quiet):
 
 
 def _parse_sums(text, asset_name, binary):
-    """Pull the archive + inner-binary hashes out of a SHA256SUMS.txt body."""
+    """Pull the archive + inner-binary hashes out of a SHA256SUMS.txt body. ``binary`` is the label the
+    inner binary has there: the pin's ``sums_binary`` ("linux-arm64-chrome") or its file name."""
     out = {}
     for raw in text.splitlines():
         m = re.match(r"^([0-9a-fA-F]{64})\s+[*]?(.+)$", raw.strip())
@@ -465,7 +466,7 @@ def _resolve_latest(quiet):
         try:
             parsed = _parse_sums(
                 _http_get(sums_asset["browser_download_url"]).decode("utf-8", "replace"),
-                asset["name"], binary)
+                asset["name"], pin.get("sums_binary", binary))
         except Exception:  # noqa: BLE001
             continue
         if not parsed.get("archive"):
@@ -1423,9 +1424,16 @@ def resolve_version(selector, has_license=False, quiet=False, catalog=None):
     """
     plat = _plat_key()
     if plat is None:
-        raise RuntimeError("Clearcote ships Windows x64, Linux x64 and (PRO) macOS arm64 only.")
+        raise RuntimeError("Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 only.")
+    # The free builds are looked up under the open key ("linux-arm64" on a Linux arm64 host), the PRO
+    # builds under the PRO key, which has no arm64 variant.
+    free_plat = open_platform_key()
+
+    def key(b):
+        return plat if b.get("tier", "free") == "pro" else free_plat
+
     catalog = catalog or _fetch_catalog(quiet)  # a given catalog (the bundled one): no network
-    builds = [b for b in catalog.get("builds", []) if plat in (b.get("platforms") or {})]
+    builds = [b for b in catalog.get("builds", []) if key(b) in (b.get("platforms") or {})]
     sel = str(selector or "").strip()
 
     if sel.lower() in ("latest", "newest"):
@@ -1438,8 +1446,8 @@ def resolve_version(selector, has_license=False, quiet=False, catalog=None):
 
     if not cands:
         raise ValueError(
-            f"No Clearcote build matches version {selector!r} for {plat}. "
-            f"Available: {_catalog_available(catalog, plat)}."
+            f"No Clearcote build matches version {selector!r} for {free_plat}. "
+            f"Available: {_catalog_available(catalog, free_plat)}."
         )
     pick = max(cands, key=lambda b: _ver_key(b.get("version", "0")))
     tier = pick.get("tier", "free")
@@ -1454,13 +1462,14 @@ def resolve_version(selector, has_license=False, quiet=False, catalog=None):
     if tier == "pro":
         return ("pro", pick["version"])
 
-    p = pick["platforms"][plat]
+    p = pick["platforms"][free_plat]
     if not p.get("url") or not p.get("sha256"):
         raise ValueError(
-            f"Clearcote {pick['version']} is marked free but the catalog has no download for {plat}."
+            f"Clearcote {pick['version']} is marked free but the catalog has no download for {free_plat}."
         )
     rel = {
-        "tag": pick.get("tag") or f"v-{pick['version']}",
+        # a platform entry names its own release when it ships from another tag than the build
+        "tag": p.get("tag") or pick.get("tag") or f"v-{pick['version']}",
         "version": pick["version"],
         "asset": p["asset"],
         "url": p["url"],
@@ -1511,7 +1520,7 @@ def ensure_binary(cache_dir=None, quiet=False, auto_update=None):
         hint = ("The macOS builds are Apple Silicon only: on an Intel Mac use the Docker image "
                 "(docker=True). " if sys.platform == "darwin" else "")
         raise RuntimeError(
-            f"The free Clearcote build ships Windows x64, Linux x64 and macOS arm64 binaries — there is "
+            f"The free Clearcote build ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is "
             f"none for this {sys.platform!r} machine. {hint}Or pass executable_path=... to a "
             f"compatible binary.")
 

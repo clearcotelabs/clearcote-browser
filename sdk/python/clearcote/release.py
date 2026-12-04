@@ -46,6 +46,31 @@ _LINUX = {
     "asset_glob": "linux-x64",
 }
 
+# Linux arm64 (aarch64) pins its own tag: the open 151 arm64 build was published in v0.1.0-pre.26, next to
+# the same (byte-identical) Windows and Linux x64 files as pre.25. Windows and Linux x64 stay on pre.25 so an
+# SDK upgrade does not download an unchanged build again, and so a cache shared by an x64 and an arm64 host
+# (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the x64
+# layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
+# SHA256SUMS.txt lists it as "linux-arm64-chrome" (sums_binary): a bare second "chrome" line would be
+# ambiguous, and older SDKs match that line by file name, so the label holds no "/" either.
+_LINUX_ARM64 = {
+    "tag": "v0.1.0-pre.26",
+    "version": "151.0.7922.108",
+    "asset": "clearcote-151.0.7922.108-linux-arm64.tar.xz",
+    "url": (
+        "https://github.com/clearcotelabs/clearcote-browser/releases/download/"
+        "v0.1.0-pre.26/clearcote-151.0.7922.108-linux-arm64.tar.xz"
+    ),
+    "sha256": "61a230e24de91128b96587790d6b974a8dfab95b2c8ff3be33023824d844b61d",
+    "exe_sha256": "d74add7b5cc397ff65fbb83eee3163e5ac127541faacd8fa5fdcc8f6d0c7e906",
+    "size": 117093060,
+    "os": "linux",
+    "archive": "tar.xz",
+    "binary": "chrome",
+    "sums_binary": "linux-arm64-chrome",
+    "asset_glob": "linux-arm64",
+}
+
 # macOS (Apple Silicon) pins its own tag: the open 151 release (pre.25) has no macOS asset, so a Mac
 # without a licence key runs the 150 macOS build from v0.1.0-pre.24, one major behind Windows and
 # Linux. It is a Chromium.app bundle, unsigned and not notarized (download.py unpacks it with ditto
@@ -68,19 +93,43 @@ _MACOS = {
     "asset_glob": "macos-arm64",
 }
 
-# sys.platform -> pinned release. Add an entry to support another OS.
-PLATFORMS = {"win32": _WINDOWS, "linux": _LINUX, "darwin": _MACOS}
+# Platform key -> pinned release: sys.platform, plus "linux-arm64" for a Linux arm64 (aarch64) host.
+# Add an entry to support another OS.
+PLATFORMS = {"win32": _WINDOWS, "linux": _LINUX, "linux-arm64": _LINUX_ARM64, "darwin": _MACOS}
+
+# CPU architectures that get the Linux arm64 open build ("aarch64" from platform.machine(), "arm64" on some
+# systems). Any other Linux CPU keeps the x64 pin.
+LINUX_ARM64_ARCHES = ("aarch64", "arm64")
+
+
+def linux_arm64_host(plat=None, machine=None):
+    """True on a Linux arm64 (aarch64) host, which runs the open linux-arm64 build."""
+    plat = plat or sys.platform
+    return (plat.startswith("linux")
+            and (machine if machine is not None else host_machine()) in LINUX_ARM64_ARCHES)
 
 
 def platform_release(plat=None, machine=None):
     """The pinned release for the given platform (default: this OS), or None if unsupported.
 
     The macOS pin is arm64 only, so an Intel Mac (or a Python under Rosetta) gets None, like an
-    unsupported OS, and keeps the Docker image."""
+    unsupported OS, and keeps the Docker image. Linux picks the arm64 pin on an aarch64 host and the
+    x64 pin otherwise."""
     plat = plat or sys.platform
     if plat == "darwin" and not native_macos_supported(plat, machine):
         return None
+    if plat == "linux" and linux_arm64_host(plat, machine):
+        return _LINUX_ARM64
     return PLATFORMS.get(plat)
+
+
+def open_platform_key(plat=None, machine=None):
+    """The catalog platform key for the OPEN (free) builds on this host: like pro_platform_key, except
+    "linux-arm64" on a Linux arm64 host (the PRO builds have no arm64 key; they keep "linux")."""
+    key = pro_platform_key(plat, machine)
+    if key == "linux" and linux_arm64_host(plat, machine):
+        return "linux-arm64"
+    return key
 
 
 # sys.platform -> the PRO catalog / /download/pro `platform` key. The PRO build is resolved by the site
@@ -151,7 +200,9 @@ PRO_RELEASE_KEYS = {
 # later promoted to public, flip its `tier` to "free" and add the GitHub url — no SDK change needed.
 #
 # platform keys are "windows"/"linux"/"macos" (matching the /download/pro `platform` param; macOS is
-# Apple Silicon only; the open macOS build is the _MACOS pin, not listed here).
+# Apple Silicon only; the open macOS build is the _MACOS pin, not listed here), plus "linux-arm64" for the
+# open Linux arm64 builds. A platform entry may carry its own "tag" when it ships from another release than
+# the build's tag (the 151 arm64 file is in pre.26, the x64 files in pre.25).
 CATALOG_URL = "https://www.clearcotelabs.com/api/v1/versions"
 
 # Offline fallback snapshot — keep in sync with published releases. Lets the SDK still VALIDATE a
@@ -210,6 +261,12 @@ CATALOG_FALLBACK = {
                 "linux": {
                     "asset": _LINUX["asset"], "url": _LINUX["url"], "sha256": _LINUX["sha256"],
                     "exe_sha256": _LINUX["exe_sha256"], "size": _LINUX["size"],
+                    "archive": "tar.xz", "binary": "chrome",
+                },
+                "linux-arm64": {
+                    "tag": _LINUX_ARM64["tag"],
+                    "asset": _LINUX_ARM64["asset"], "url": _LINUX_ARM64["url"], "sha256": _LINUX_ARM64["sha256"],
+                    "exe_sha256": _LINUX_ARM64["exe_sha256"], "size": _LINUX_ARM64["size"],
                     "archive": "tar.xz", "binary": "chrome",
                 },
             },

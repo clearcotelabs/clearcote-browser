@@ -11,7 +11,9 @@ no zips or paths to manage. Or run the same code on a hosted Clearcote browser w
 > **What's new** — without a licence key the SDK now downloads the open build **Chromium 151** ([v0.1.0-pre.25](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.25), `151.0.7922.108`), SDK `clearcote` **0.64.0**. `version="150"` and `"149"` still resolve.
 
 > **Platform:** Clearcote ships **Windows x64** and **Linux x64** binaries, plus a **macOS arm64** (Apple
-> Silicon) PRO build; `launch()` runs on all of them and the SDK auto-downloads the right one for your OS. On Linux the persona is Linux-native (Linux
+> Silicon) PRO build; `launch()` runs on all of them and the SDK auto-downloads the right one for your OS. On a
+> **Linux arm64** (aarch64) host without a licence key it downloads the open Linux arm64 build (Chromium 151 from
+> v0.1.0-pre.26); there is no PRO Linux arm64 build. On Linux the persona is Linux-native (Linux
 > GPU/voices/audio-device values) and DRM uses the Linux CDM. On an Apple Silicon Mac
 > `launch()` runs a native macOS build: the PRO build with a licence key, and without one the open macOS build
 > (Chromium 150 from v0.1.0-pre.24, a major behind Windows and Linux). Both are a `Chromium.app`, unsigned: the SDK

@@ -438,7 +438,9 @@ public static class Download
         return await client.GetStringAsync(url).ConfigureAwait(false);
     }
 
-    private static (string? Zip, string? Exe) ParseSums(string text, string assetName, string binary)
+    /// Pull the archive + inner-binary hashes out of a SHA256SUMS.txt body. <paramref name="binary"/> is the label
+    /// the inner binary has there: the pin's SumsBinary ("linux-arm64-chrome") or its file name.
+    internal static (string? Zip, string? Exe) ParseSums(string text, string assetName, string binary)
     {
         string? zip = null, exe = null;
         foreach (var raw in text.Split('\n'))
@@ -492,7 +494,7 @@ public static class Download
             if (asset is null || sums is null) continue;
             (string? Zip, string? Exe) parsed;
             try { parsed = ParseSums(await FetchTextAsync(sums.Value.GetProperty("browser_download_url").GetString()!),
-                asset.Value.GetProperty("name").GetString()!, pin.Binary); }
+                asset.Value.GetProperty("name").GetString()!, pin.SumsBinary ?? pin.Binary); }
             catch { continue; }
             if (parsed.Zip is null) continue;
             var assetName = asset.Value.GetProperty("name").GetString()!;
@@ -2014,8 +2016,12 @@ public static class Download
     /// Pure validate-first resolution against an in-memory catalog (no I/O).
     public static VersionPlan ResolveFromCatalog(Catalog cat, string selector, bool hasLicense)
     {
-        var plat = PlatKey() ?? throw new Exception("Clearcote ships Windows x64, Linux x64 and (PRO) macOS arm64 only.");
-        var builds = cat.Builds.Where(b => b.Platforms.ContainsKey(plat)).ToList();
+        var plat = PlatKey() ?? throw new Exception("Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 only.");
+        // The free builds are looked up under the open key ("linux-arm64" on a Linux arm64 host), the PRO builds
+        // under the PRO key, which has no arm64 variant.
+        var freePlat = Release.OpenPlatformKey() ?? plat;
+        string Key(CatalogBuild b) => b.Tier == "pro" ? plat : freePlat;
+        var builds = cat.Builds.Where(b => b.Platforms.ContainsKey(Key(b))).ToList();
         var sel = (selector ?? "").Trim();
 
         List<CatalogBuild> cands;
@@ -2029,7 +2035,7 @@ public static class Download
         if (cands.Count == 0)
         {
             var avail = string.Join(", ", builds.Select(b => $"{b.Version} ({b.Tier})"));
-            throw new Exception($"No Clearcote build matches version '{selector}' for {plat}. Available: {(avail.Length > 0 ? avail : "none")}.");
+            throw new Exception($"No Clearcote build matches version '{selector}' for {freePlat}. Available: {(avail.Length > 0 ? avail : "none")}.");
         }
         var pick = cands.Aggregate((a, b) => VerCmp(b.Version, a.Version) > 0 ? b : a);
 
@@ -2042,14 +2048,16 @@ public static class Download
         }
         if (pick.Tier == "pro") return new VersionPlan("pro", null, pick.Version);
 
-        var p = pick.Platforms[plat];
+        var p = pick.Platforms[freePlat];
         if (string.IsNullOrEmpty(p.Url) || string.IsNullOrEmpty(p.Sha256))
-            throw new Exception($"Clearcote {pick.Version} is marked free but the catalog has no download for {plat}.");
+            throw new Exception($"Clearcote {pick.Version} is marked free but the catalog has no download for {freePlat}.");
+        var glob = freePlat == "linux-arm64" ? freePlat : $"{freePlat}-x64";
         var rel = new ReleaseInfo
         {
-            Tag = string.IsNullOrEmpty(pick.Tag) ? $"v-{pick.Version}" : pick.Tag,
+            // a platform entry names its own release when it ships from another tag than the build
+            Tag = !string.IsNullOrEmpty(p.Tag) ? p.Tag : string.IsNullOrEmpty(pick.Tag) ? $"v-{pick.Version}" : pick.Tag,
             Version = pick.Version,
-            Asset = p.Asset ?? $"clearcote-{pick.Version}-{plat}-x64.{(p.Archive == "zip" ? "zip" : "tar.xz")}",
+            Asset = p.Asset ?? $"clearcote-{pick.Version}-{glob}.{(p.Archive == "zip" ? "zip" : "tar.xz")}",
             Url = p.Url!,
             Sha256 = p.Sha256!,
             ExeSha256 = p.ExeSha256 ?? "",
@@ -2057,7 +2065,7 @@ public static class Download
             Os = plat,
             Archive = p.Archive,
             Binary = p.Binary,
-            AssetGlob = $"{plat}-x64",
+            AssetGlob = glob,
             Unpinned = false, // catalog sha256 is the trust anchor -> sha256-only verify, like a pin
         };
         return new VersionPlan("free", rel, null);
@@ -2117,7 +2125,7 @@ public static class Download
                 ? "The macOS builds are Apple Silicon only: on an Intel Mac use the Docker image (Docker = true). "
                 : "";
             throw new PlatformNotSupportedException(
-                $"The free Clearcote build ships Windows x64, Linux x64 and macOS arm64 binaries — there is none for this '{Native.OsTag}' machine. " +
+                $"The free Clearcote build ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is none for this '{Native.OsTag}' machine. " +
                 $"{hint}Or set ExecutablePath to a compatible binary.");
         }
         var pin = Release.PlatformRelease()!;   // Release.Current, unless a test fakes the OS after start-up

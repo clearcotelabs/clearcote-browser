@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { PLATFORMS, RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, type ReleaseInfo } from "../src/release.js";
+import { PLATFORMS, RELEASE, REPO, SIGNING_KEY_FPR, openPlatformKey, platformRelease, proPlatformKey, type ReleaseInfo } from "../src/release.js";
+import { parseSums } from "../src/download.js";
 
 /** Shared well-formed check for any per-platform pin. */
 function checkPin(rel: ReleaseInfo): void {
@@ -19,8 +20,8 @@ function checkPin(rel: ReleaseInfo): void {
 }
 
 describe("per-platform pins (static shape — the live drift check runs in CI)", () => {
-  it("exposes exactly win32 + linux + darwin, all well-formed", () => {
-    expect(new Set(Object.keys(PLATFORMS))).toEqual(new Set(["win32", "linux", "darwin"]));
+  it("exposes exactly win32 + linux + linux-arm64 + darwin, all well-formed", () => {
+    expect(new Set(Object.keys(PLATFORMS))).toEqual(new Set(["win32", "linux", "linux-arm64", "darwin"]));
     for (const rel of Object.values(PLATFORMS)) checkPin(rel);
   });
 
@@ -40,9 +41,43 @@ describe("per-platform pins (static shape — the live drift check runs in CI)",
     expect(ln.asset.endsWith("-linux-x64.tar.xz")).toBe(true);
   });
 
+  it("pins Linux arm64 as a linux tar.xz of chrome from its own release", () => {
+    const a = PLATFORMS["linux-arm64"];
+    expect(a.os).toBe("linux");
+    expect(a.archive).toBe("tar.xz");
+    expect(a.binary).toBe("chrome");
+    expect(a.assetGlob).toBe("linux-arm64");
+    expect(a.asset.endsWith("-linux-arm64.tar.xz")).toBe(true);
+    // its own SHA256SUMS.txt label, without a "/" (older SDKs match that line by file name)
+    expect(a.sumsBinary).toBe("linux-arm64-chrome");
+    // never shares a <cache>/<tag> folder with the x64 build
+    expect(a.tag).not.toBe(PLATFORMS.linux.tag);
+    expect(a.version).toBe(PLATFORMS.linux.version);
+  });
+
+  it("keeps the x64 and arm64 inner-binary hashes apart in one SHA256SUMS.txt", () => {
+    const x64 = PLATFORMS.linux;
+    const arm = PLATFORMS["linux-arm64"];
+    const sums = [
+      `${x64.sha256}  ${x64.asset}`, `${x64.exeSha256}  chrome`,
+      `${arm.sha256}  ${arm.asset}`, `${arm.exeSha256}  ${arm.sumsBinary}`,
+    ].join("\n");
+    expect(parseSums(sums, x64.asset, x64.sumsBinary ?? x64.binary)).toEqual({ zip: x64.sha256, exe: x64.exeSha256 });
+    expect(parseSums(sums, arm.asset, arm.sumsBinary!)).toEqual({ zip: arm.sha256, exe: arm.exeSha256 });
+  });
+
+  it("splits only Linux arm64 off in the open catalog key; the PRO key is unchanged", () => {
+    expect(openPlatformKey("linux", "arm64")).toBe("linux-arm64");
+    expect(openPlatformKey("linux", "x64")).toBe("linux");
+    expect(openPlatformKey("win32", "arm64")).toBe("windows");
+    expect(proPlatformKey("linux", "arm64")).toBe("linux");
+  });
+
   it("selects the pin by OS (and RELEASE is the current platform's pin)", () => {
     expect(platformRelease("win32")).toBe(PLATFORMS.win32);
-    expect(platformRelease("linux")).toBe(PLATFORMS.linux);
+    expect(platformRelease("linux", "x64")).toBe(PLATFORMS.linux);
+    expect(platformRelease("linux", "arm64")).toBe(PLATFORMS["linux-arm64"]);
+    expect(platformRelease("win32", "arm64")).toBe(PLATFORMS.win32);
     expect(platformRelease("darwin", "arm64")).toBe(PLATFORMS.darwin);
     expect(platformRelease("darwin", "x64")).toBeUndefined();
     // RELEASE is the current platform's pin (Windows fallback on an unsupported OS).

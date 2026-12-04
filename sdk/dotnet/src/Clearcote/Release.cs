@@ -26,6 +26,9 @@ public sealed record ReleaseInfo
     public required string Archive { get; init; }
     /// Inner browser-binary file name (chrome.exe on Windows, chrome on Linux, Chromium on macOS).
     public required string Binary { get; init; }
+    /// The inner binary's label in the release's SHA256SUMS.txt, when it is not <see cref="Binary"/> (the Linux
+    /// arm64 tarball's chrome is listed as "linux-arm64-chrome", next to the x64 "chrome").
+    public string? SumsBinary { get; init; }
     /// The "-&lt;glob&gt;" marker that identifies this platform's asset (e.g. "windows-x64").
     public required string AssetGlob { get; init; }
     /// True when discovered via the GitHub API (un-pinned) rather than baked into the SDK.
@@ -70,6 +73,29 @@ public static class Release
         AssetGlob = "linux-x64",
     };
 
+    // Linux arm64 (aarch64) pins its own tag: the open 151 arm64 build was published in v0.1.0-pre.26, next to
+    // the same (byte-identical) Windows and Linux x64 files as pre.25. Windows and Linux x64 stay on pre.25 so
+    // an SDK upgrade does not download an unchanged build again, and so a cache shared by an x64 and an arm64
+    // host (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the
+    // x64 layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
+    // SHA256SUMS.txt lists it as "linux-arm64-chrome" (SumsBinary): a bare second "chrome" line would be
+    // ambiguous, and older SDKs match that line by file name, so the label holds no "/" either.
+    public static readonly ReleaseInfo LinuxArm64 = new()
+    {
+        Tag = "v0.1.0-pre.26",
+        Version = "151.0.7922.108",
+        Asset = "clearcote-151.0.7922.108-linux-arm64.tar.xz",
+        Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.26/clearcote-151.0.7922.108-linux-arm64.tar.xz",
+        Sha256 = "61a230e24de91128b96587790d6b974a8dfab95b2c8ff3be33023824d844b61d",
+        ExeSha256 = "d74add7b5cc397ff65fbb83eee3163e5ac127541faacd8fa5fdcc8f6d0c7e906",
+        Size = 117093060,
+        Os = "linux",
+        Archive = "tar.xz",
+        Binary = "chrome",
+        SumsBinary = "linux-arm64-chrome",
+        AssetGlob = "linux-arm64",
+    };
+
     // macOS (Apple Silicon) pins its own tag: the open 151 release (pre.25) has no macOS asset, so a Mac
     // without a licence key runs the 150 macOS build from v0.1.0-pre.24, one major behind Windows and
     // Linux. It is a Chromium.app bundle, unsigned and not notarized (Download.cs unpacks it with ditto and
@@ -90,17 +116,31 @@ public static class Release
         AssetGlob = "macos-arm64",
     };
 
-    /// OS tag -> pinned release.
+    /// Platform key -> pinned release: the OS tag, plus "linux-arm64" for a Linux arm64 (aarch64) host.
     public static readonly IReadOnlyDictionary<string, ReleaseInfo> Platforms =
-        new Dictionary<string, ReleaseInfo> { ["windows"] = Windows, ["linux"] = Linux, ["macos"] = Macos };
+        new Dictionary<string, ReleaseInfo> { ["windows"] = Windows, ["linux"] = Linux, ["linux-arm64"] = LinuxArm64, ["macos"] = Macos };
+
+    /// True on a Linux arm64 (aarch64) host, which runs the open linux-arm64 build.
+    public static bool LinuxArm64Host(string? os = null, string? arch = null)
+        => (os ?? Native.OsTag) == "linux" && (arch ?? Native.Arch) == "arm64";
 
     /// The pinned release for the given platform (default: this OS), or null if unsupported. The macOS pin
-    /// is arm64 only, so an Intel Mac gets null, like an unsupported OS, and keeps the Docker image.
+    /// is arm64 only, so an Intel Mac gets null, like an unsupported OS, and keeps the Docker image. Linux
+    /// picks the arm64 pin on an arm64 host and the x64 pin otherwise.
     public static ReleaseInfo? PlatformRelease(string? os = null, string? arch = null)
     {
         var tag = os ?? Native.OsTag;
         if (tag == "macos" && !NativeMacosSupported(tag, arch)) return null;
+        if (LinuxArm64Host(tag, arch)) return LinuxArm64;
         return Platforms.TryGetValue(tag, out var r) ? r : null;
+    }
+
+    /// The catalog platform key for the OPEN (free) builds on this host: like <see cref="ProPlatformKey"/>,
+    /// except "linux-arm64" on a Linux arm64 host (the PRO builds have no arm64 key; they keep "linux").
+    public static string? OpenPlatformKey(string? os = null, string? arch = null)
+    {
+        var key = ProPlatformKey(os, arch);
+        return key == "linux" && LinuxArm64Host(os, arch) ? "linux-arm64" : key;
     }
 
     /// OS tag -> the PRO catalog / /download/pro <c>platform</c> key. The PRO build is resolved by the site
@@ -191,6 +231,7 @@ public static class Release
                 {
                     ["windows"] = new() { Asset = Windows.Asset, Url = Windows.Url, Sha256 = Windows.Sha256, ExeSha256 = Windows.ExeSha256, Size = Windows.Size, Archive = "zip", Binary = "chrome.exe" },
                     ["linux"] = new() { Asset = Linux.Asset, Url = Linux.Url, Sha256 = Linux.Sha256, ExeSha256 = Linux.ExeSha256, Size = Linux.Size, Archive = "tar.xz", Binary = "chrome" },
+                    ["linux-arm64"] = new() { Tag = LinuxArm64.Tag, Asset = LinuxArm64.Asset, Url = LinuxArm64.Url, Sha256 = LinuxArm64.Sha256, ExeSha256 = LinuxArm64.ExeSha256, Size = LinuxArm64.Size, Archive = "tar.xz", Binary = "chrome" },
                 },
             },
         },
@@ -201,6 +242,9 @@ public static class Release
 /// builds leave them null (the download routes through the authenticated /download/pro).
 public sealed record CatalogPlatform
 {
+    /// The release this file ships from, when it is not the build's tag (the 151 linux-arm64 file is in
+    /// pre.26, the x64 files in pre.25). Platform keys: "windows", "linux", "linux-arm64", "macos".
+    public string? Tag { get; init; }
     public string? Asset { get; init; }
     public string? Url { get; init; }
     public string? Sha256 { get; init; }

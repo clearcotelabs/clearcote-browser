@@ -110,3 +110,29 @@ def test_no_version_keeps_legacy_path_and_never_fetches_catalog(monkeypatch):
     monkeypatch.delenv("CLEARCOTE_BINARY", raising=False)
     assert clearcote._resolve_binary(None) == "/free/chrome"
     assert seen["catalog"] is False
+
+
+def _linux_arm64(monkeypatch):
+    monkeypatch.setattr(dl, "_plat_key", lambda: "linux")
+    monkeypatch.setattr(dl, "open_platform_key", lambda: "linux-arm64")
+
+
+def test_linux_arm64_free_build_comes_from_its_own_entry_and_tag(monkeypatch):
+    from clearcote.release import PLATFORMS
+    _linux_arm64(monkeypatch)
+    kind, rel = dl.resolve_version("151", has_license=False, catalog=CATALOG_FALLBACK)
+    arm = PLATFORMS["linux-arm64"]
+    assert kind == "free"
+    assert (rel["asset"], rel["sha256"], rel["exe_sha256"], rel["tag"]) == (
+        arm["asset"], arm["sha256"], arm["exe_sha256"], arm["tag"])
+
+
+def test_linux_arm64_never_gets_an_x64_build(monkeypatch):
+    _linux_arm64(monkeypatch)
+    with pytest.raises(ValueError, match="linux-arm64"):
+        dl.resolve_version("149", has_license=False)  # CATALOG has no linux-arm64 entry
+
+
+def test_linux_arm64_pro_lookup_is_unchanged(monkeypatch):
+    _linux_arm64(monkeypatch)
+    assert dl.resolve_version("150", has_license=True) == ("pro", "150.0.7871.115")

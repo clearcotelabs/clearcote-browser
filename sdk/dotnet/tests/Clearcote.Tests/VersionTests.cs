@@ -107,4 +107,28 @@ public class VersionTests
             foreach (var p in b.Platforms.Values)
                 Assert.False(string.IsNullOrEmpty(p.Url));
     }
+    [Fact]
+    public void Linux_arm64_free_build_comes_from_its_own_entry_and_tag()
+    {
+        _ = Release.Current;   // fix Release.Current on the real OS before faking one
+        using var sb = new Sandbox();
+        sb.Os("linux");
+        Native.ArchOverride = "arm64";
+        try
+        {
+            var plan = Download.ResolveFromCatalog(Release.CatalogFallback, "151", hasLicense: false);
+            var arm = Release.LinuxArm64;
+            Assert.Equal("free", plan.Kind);
+            Assert.Equal((arm.Asset, arm.Sha256, arm.ExeSha256, arm.Tag, "linux-arm64", "linux"),
+                (plan.Rel!.Asset, plan.Rel.Sha256, plan.Rel.ExeSha256, plan.Rel.Tag, plan.Rel.AssetGlob, plan.Rel.Os));
+
+            // a catalog without a linux-arm64 entry never hands out an x64 build ...
+            var ex = Assert.Throws<Exception>(() => Download.ResolveFromCatalog(TestCatalog(), "149", hasLicense: false));
+            Assert.Contains("for linux-arm64", ex.Message);
+            // ... and PRO builds are still looked up under the unchanged linux key
+            var pro = Download.ResolveFromCatalog(TestCatalog(), "150", hasLicense: true);
+            Assert.Equal("pro", pro.Kind);
+        }
+        finally { Native.ArchOverride = null; }
+    }
 }

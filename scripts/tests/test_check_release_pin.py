@@ -77,7 +77,7 @@ class FakeGitHub:
             lines = []
             for pin in self.platforms.values():
                 lines.append(f"{pin['sha256']}  {pin['asset']}")
-                lines.append(f"{pin['exe_sha256']}  {pin['binary']}")
+                lines.append(f"{pin['exe_sha256']}  {pin.get('sums_binary', pin['binary'])}")
             return "\n".join(lines) + "\n"
         raise AssertionError(f"unexpected URL {url}")
 

@@ -7,7 +7,8 @@ sdk/python/clearcote/release.py and sdk/dotnet/src/Clearcote/Release.cs):
   2. is internally consistent (url <-> repo <-> tag <-> asset <-> version, hex digests),
   3. actually exists as a published GitHub release with that asset,
   4. the pinned sha256 (zip) + exeSha256 (chrome.exe) match the release's published
-     SHA256SUMS.txt, and
+     SHA256SUMS.txt (the inner binary is looked up under `sumsBinary` when a pin names one: the
+     linux-arm64 tarball's chrome is listed as "linux-arm64-chrome", next to the x64 "chrome"), and
   5. where GitHub exposes a `digest` for the release asset ("sha256:<hex>", computed by
      GitHub at upload), it equals the pinned archive sha256. Assets without one (uploaded
      before GitHub computed digests) rely on check 4 alone, and
@@ -41,7 +42,11 @@ CS_RELEASE = ROOT / "sdk" / "dotnet" / "src" / "Clearcote" / "Release.cs"
 
 # The .NET SDK names platforms "windows"/"linux"/"macos" (its Platforms keys and ReleaseInfo.Os); the other
 # two use Node/Python platform ids. Normalised here so all three compare field by field.
-DOTNET_OS = {"windows": "win32", "linux": "linux", "macos": "darwin"}
+DOTNET_OS = {"windows": "win32", "linux": "linux", "linux-arm64": "linux-arm64", "macos": "darwin"}
+
+# Platform key -> the OS the pin's `os` field names. The Linux arm64 pin is keyed "linux-arm64" but runs on
+# (and says) "linux"; every other key is its own OS.
+PIN_OS = {"linux-arm64": "linux"}
 
 # Platforms whose release SHA256SUMS.txt has no line for the pinned inner binary. The macOS release lists the
 # framework ("Chromium Framework"), not the bundle's launcher (Contents/MacOS/Chromium) the SDKs pin, so for
@@ -49,7 +54,7 @@ DOTNET_OS = {"windows": "win32", "linux": "linux", "macos": "darwin"}
 INNER_HASH_NOT_PUBLISHED = {"darwin"}
 
 FIELDS = ("tag", "version", "asset", "url", "sha256", "exeSha256", "size", "os", "archive", "binary",
-          "assetGlob", "repo", "fpr")
+          "sumsBinary", "assetGlob", "repo", "fpr")
 ARCHIVES = ("zip", "tar.xz")
 
 
@@ -115,14 +120,16 @@ def load_python() -> dict:
         out[oskey] = {
             "tag": r["tag"], "version": r["version"], "asset": r["asset"], "url": r["url"],
             "sha256": r["sha256"], "exeSha256": r["exe_sha256"], "size": int(r["size"]),
-            "os": r["os"], "archive": r["archive"], "binary": r["binary"], "assetGlob": r["asset_glob"],
+            "os": r["os"], "archive": r["archive"], "binary": r["binary"],
+            "sumsBinary": r.get("sums_binary", r["binary"]), "assetGlob": r["asset_glob"],
             "repo": repo, "fpr": fpr,
         }
     return out
 
 
 def load_node() -> dict:
-    """Parse the per-OS pin objects (WINDOWS + LINUX + MACOS) out of release.ts. Returns {os_key: pin}."""
+    """Parse the per-OS pin objects (WINDOWS + LINUX + LINUX_ARM64 + MACOS) out of release.ts. Returns
+    {os_key: pin}."""
     t = strip_comments(TS_RELEASE.read_text(encoding="utf-8"))
 
     def mod(name: str) -> "str | None":
@@ -135,7 +142,8 @@ def load_node() -> dict:
 
     repo, fpr = mod("REPO"), mod("SIGNING_KEY_FPR")
     out = {}
-    for tsname, oskey in (("WINDOWS", "win32"), ("LINUX", "linux"), ("MACOS", "darwin")):
+    for tsname, oskey in (("WINDOWS", "win32"), ("LINUX", "linux"), ("LINUX_ARM64", "linux-arm64"),
+                          ("MACOS", "darwin")):
         b = block(tsname)
 
         def s(key: str, blk: str = b) -> "str | None":
@@ -147,7 +155,8 @@ def load_node() -> dict:
             "tag": s("tag"), "version": s("version"), "asset": s("asset"), "url": s("url"),
             "sha256": s("sha256"), "exeSha256": s("exeSha256"),
             "size": int(size_m.group(1)) if size_m else None,
-            "os": s("os"), "archive": s("archive"), "binary": s("binary"), "assetGlob": s("assetGlob"),
+            "os": s("os"), "archive": s("archive"), "binary": s("binary"),
+            "sumsBinary": s("sumsBinary") or s("binary"), "assetGlob": s("assetGlob"),
             "repo": repo, "fpr": fpr,
         }
     return out
@@ -171,7 +180,7 @@ def load_dotnet() -> dict:
     pm = re.search(r"\bPlatforms\s*=\s*new\s+Dictionary<[^>]*>\s*\{(.*?)\};", t, re.DOTALL)
     if not pm:
         fail(f"{name}: could not find the `Platforms` dictionary")
-    platforms = re.findall(r'\[\s*"(\w+)"\s*\]\s*=\s*(\w+)', pm.group(1))
+    platforms = re.findall(r'\[\s*"([\w-]+)"\s*\]\s*=\s*(\w+)', pm.group(1))
     if not platforms:
         fail(f"{name}: `Platforms` lists no platforms")
 
@@ -192,14 +201,16 @@ def load_dotnet() -> dict:
         if not size_m:
             fail(f"{name}: {ident}.Size is missing or not a number literal")
         os_field = s("Os")
-        if os_field != cs_os:
-            fail(f"{name}: Platforms[\"{cs_os}\"] = {ident}, but {ident}.Os = \"{os_field}\"")
         if cs_os not in DOTNET_OS:
             fail(f"{name}: unknown platform \"{cs_os}\" (known: {sorted(DOTNET_OS)})")
+        if os_field != PIN_OS.get(cs_os, cs_os):
+            fail(f"{name}: Platforms[\"{cs_os}\"] = {ident}, but {ident}.Os = \"{os_field}\"")
+        sums_m = re.search(r'\bSumsBinary\s*=\s*"([^"]*)"\s*(?:,|$)', b, re.MULTILINE)
         out[DOTNET_OS[cs_os]] = {
             "tag": s("Tag"), "version": s("Version"), "asset": s("Asset"), "url": s("Url"),
             "sha256": s("Sha256"), "exeSha256": s("ExeSha256"), "size": int(size_m.group(1)),
             "os": DOTNET_OS[os_field], "archive": s("Archive"), "binary": s("Binary"),
+            "sumsBinary": sums_m.group(1) if sums_m else s("Binary"),
             "assetGlob": s("AssetGlob"), "repo": repo, "fpr": fpr,
         }
     return out
@@ -310,14 +321,15 @@ def main() -> "None":
                 by_name[parts[1].strip()] = parts[0].strip().lower()
         if by_name.get(r["asset"]) != r["sha256"]:
             fail(f"[{oskey}] archive sha256 mismatch: pinned={r['sha256']} published={by_name.get(r['asset'])}")
-        if oskey in INNER_HASH_NOT_PUBLISHED and r["binary"] not in by_name:
+        label = r["sumsBinary"]
+        if oskey in INNER_HASH_NOT_PUBLISHED and label not in by_name:
             print(f"[{oskey}] OK: release exists; archive checksum matches SHA256SUMS.txt "
-                  f"({r['binary']} is not listed there; the SDKs check it after extraction)")
+                  f"({label} is not listed there; the SDKs check it after extraction)")
         else:
-            if by_name.get(r["binary"]) != r["exeSha256"]:
-                fail(f"[{oskey}] {r['binary']} sha256 mismatch: pinned={r['exeSha256']} "
-                     f"published={by_name.get(r['binary'])}")
-            print(f"[{oskey}] OK: release exists; archive + {r['binary']} checksums match SHA256SUMS.txt")
+            if by_name.get(label) != r["exeSha256"]:
+                fail(f"[{oskey}] {label} sha256 mismatch: pinned={r['exeSha256']} "
+                     f"published={by_name.get(label)}")
+            print(f"[{oskey}] OK: release exists; archive + {label} checksums match SHA256SUMS.txt")
 
         # 5) GitHub's own digest of the archive, where the API exposes one
         check_asset_digest(oskey, r, assets[r["asset"]])

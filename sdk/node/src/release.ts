@@ -27,6 +27,9 @@ export interface ReleaseInfo {
   archive: "zip" | "tar.xz";
   /** Inner browser-binary file name (chrome.exe on Windows, chrome on Linux). */
   binary: string;
+  /** The inner binary's label in the release's SHA256SUMS.txt, when it is not `binary` (the Linux arm64
+   * tarball's chrome is listed as "linux-arm64-chrome", next to the x64 "chrome"). */
+  sumsBinary?: string;
   /** The `-<glob>.<ext>` marker that identifies this platform's asset (e.g. "windows-x64"). */
   assetGlob: string;
 }
@@ -62,6 +65,28 @@ const LINUX: ReleaseInfo = {
   assetGlob: "linux-x64",
 };
 
+// Linux arm64 (aarch64) pins its own tag: the open 151 arm64 build was published in v0.1.0-pre.26, next to
+// the same (byte-identical) Windows and Linux x64 files as pre.25. Windows and Linux x64 stay on pre.25 so an
+// SDK upgrade does not download an unchanged build again, and so a cache shared by an x64 and an arm64 host
+// (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the x64
+// layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
+// SHA256SUMS.txt lists it as "linux-arm64-chrome" (sumsBinary): a bare second "chrome" line would be
+// ambiguous, and older SDKs match that line by file name, so the label holds no "/" either.
+const LINUX_ARM64: ReleaseInfo = {
+  tag: "v0.1.0-pre.26",
+  version: "151.0.7922.108",
+  asset: "clearcote-151.0.7922.108-linux-arm64.tar.xz",
+  url: "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.26/clearcote-151.0.7922.108-linux-arm64.tar.xz",
+  sha256: "61a230e24de91128b96587790d6b974a8dfab95b2c8ff3be33023824d844b61d",
+  exeSha256: "d74add7b5cc397ff65fbb83eee3163e5ac127541faacd8fa5fdcc8f6d0c7e906",
+  size: 117093060,
+  os: "linux",
+  archive: "tar.xz",
+  binary: "chrome",
+  sumsBinary: "linux-arm64-chrome",
+  assetGlob: "linux-arm64",
+};
+
 // macOS (Apple Silicon) pins its own tag: the open 151 release (pre.25) has no macOS asset, so a Mac
 // without a licence key runs the 150 macOS build from v0.1.0-pre.24, one major behind Windows and Linux.
 // It is a Chromium.app bundle, unsigned and not notarized (download.ts unpacks it with ditto and clears
@@ -81,15 +106,23 @@ const MACOS: ReleaseInfo = {
   assetGlob: "macos-arm64",
 };
 
-/** process.platform -> pinned release. Add an entry to support another OS. */
-export const PLATFORMS: Record<string, ReleaseInfo> = { win32: WINDOWS, linux: LINUX, darwin: MACOS };
+/** Platform key -> pinned release: process.platform, plus "linux-arm64" for a Linux arm64 host. Add an
+ * entry to support another OS. */
+export const PLATFORMS: Record<string, ReleaseInfo> = { win32: WINDOWS, linux: LINUX, "linux-arm64": LINUX_ARM64, darwin: MACOS };
+
+/** True on a Linux arm64 (aarch64) host, which runs the open linux-arm64 build. */
+export function linuxArm64Host(plat: string = process.platform, arch: string = hostArch.get()): boolean {
+  return plat === "linux" && arch === "arm64";
+}
 
 /**
  * The pinned release for the given platform (default: this OS), or undefined if unsupported. The macOS
  * pin is arm64 only, so an Intel Mac (or a Node under Rosetta) gets undefined and keeps the Docker image.
+ * Linux picks the arm64 pin on an arm64 host and the x64 pin otherwise.
  */
 export function platformRelease(plat: NodeJS.Platform | string = process.platform, arch: string = hostArch.get()): ReleaseInfo | undefined {
   if (plat === "darwin" && !nativeMacosSupported(plat, arch)) return undefined;
+  if (linuxArm64Host(plat, arch)) return LINUX_ARM64;
   return PLATFORMS[plat];
 }
 
@@ -120,6 +153,13 @@ export function proPlatformKey(plat: string = process.platform, arch: string = h
     );
   }
   return key;
+}
+
+/** The catalog platform key for the OPEN (free) builds on this host: like {@link proPlatformKey}, except
+ * "linux-arm64" on a Linux arm64 host (the PRO builds have no arm64 key; they keep "linux"). */
+export function openPlatformKey(plat: string = process.platform, arch: string = hostArch.get()): CatalogPlatformKey | null {
+  const key = proPlatformKey(plat, arch);
+  return key === "linux" && linuxArm64Host(plat, arch) ? "linux-arm64" : key;
 }
 
 /** True on an Apple Silicon Mac, where the native macOS builds (PRO and the open pin) run. */
@@ -159,11 +199,17 @@ export const PRO_RELEASE_KEYS: Record<string, string> = {
 // `tier`: FREE builds are public on GitHub and carry url+sha256; PRO builds (license-gated, not yet
 // public) advertise existence ONLY — the actual download routes through the authenticated
 // /api/v1/download/pro. When a PRO major is promoted to public, flip its tier to "free" + add the URL.
-// platform keys are "windows"/"linux" (matching the /download/pro `platform` param).
+// platform keys are "windows"/"linux"/"macos" (matching the /download/pro `platform` param), plus
+// "linux-arm64" for the open Linux arm64 builds. A platform entry may carry its own `tag` when it ships from
+// another release than the build's tag (the 151 arm64 file is in pre.26, the x64 files in pre.25).
 
 export type Tier = "free" | "pro";
 
+export type CatalogPlatformKey = "windows" | "linux" | "linux-arm64" | "macos";
+
 export interface CatalogPlatform {
+  /** The release this file ships from, when it is not the build's tag. */
+  tag?: string;
   asset?: string;
   url?: string;
   sha256?: string;
@@ -177,7 +223,7 @@ export interface CatalogBuild {
   version: string;
   tier: Tier;
   tag: string;
-  platforms: Partial<Record<"windows" | "linux" | "macos", CatalogPlatform>>;
+  platforms: Partial<Record<CatalogPlatformKey, CatalogPlatform>>;
 }
 export interface Catalog {
   schema: number;
@@ -221,6 +267,7 @@ export const CATALOG_FALLBACK: Catalog = {
       platforms: {
         windows: { asset: WINDOWS.asset, url: WINDOWS.url, sha256: WINDOWS.sha256, exeSha256: WINDOWS.exeSha256, size: WINDOWS.size, archive: "zip", binary: "chrome.exe" },
         linux: { asset: LINUX.asset, url: LINUX.url, sha256: LINUX.sha256, exeSha256: LINUX.exeSha256, size: LINUX.size, archive: "tar.xz", binary: "chrome" },
+        "linux-arm64": { tag: LINUX_ARM64.tag, asset: LINUX_ARM64.asset, url: LINUX_ARM64.url, sha256: LINUX_ARM64.sha256, exeSha256: LINUX_ARM64.exeSha256, size: LINUX_ARM64.size, archive: "tar.xz", binary: "chrome" },
       },
     },
   ],

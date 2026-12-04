@@ -377,7 +377,7 @@ def _guard(exe):
         pro = None
     if platform_release() is None and pro is None:
         raise RuntimeError(
-            f"Clearcote ships Windows x64, Linux x64 and macOS arm64 binaries — there is no build for "
+            f"Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is no build for "
             f"this {sys.platform!r} machine.\nRun on Windows, Linux or an Apple Silicon Mac (an Intel "
             f"Mac can use docker=True), or pass executable_path=... to a "
             f"compatible binary.\n(A binary downloaded and verified fine; it is cached at: {exe})"

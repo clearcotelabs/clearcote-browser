@@ -9,7 +9,7 @@ checks out a floating-concurrency lease.
 
 The .NET SDK mirrors the [npm `clearcote`](https://www.npmjs.com/package/clearcote) and
 [PyPI `clearcote`](https://pypi.org/project/clearcote/) SDKs feature for feature (the command-line tools excepted:
-`clearcote` and `clearcote-agent` ship with the npm and pip packages). Windows x64, Linux x64 and macOS on Apple
+`clearcote` and `clearcote-agent` ship with the npm and pip packages). Windows x64, Linux x64, Linux arm64 (the open build) and macOS on Apple
 Silicon (the native PRO build; without it, `Docker = true` / `CLEARCOTE_DOCKER=1` runs the browser in the Clearcote
 Docker image, which `LaunchAsync` and `LaunchEphemeralProfileAsync` pick on their own on such a Mac).
 

@@ -22,7 +22,7 @@ public class ReleaseTests
     [Fact]
     public void All_pins_are_well_formed()
     {
-        Assert.Equal(new HashSet<string> { "windows", "linux", "macos" }, Release.Platforms.Keys.ToHashSet());
+        Assert.Equal(new HashSet<string> { "windows", "linux", "linux-arm64", "macos" }, Release.Platforms.Keys.ToHashSet());
         foreach (var p in Release.Platforms.Values) CheckPin(p);
     }
 
@@ -54,10 +54,47 @@ public class ReleaseTests
     }
 
     [Fact]
+    public void Linux_arm64_pin_shape()
+    {
+        var a = Release.LinuxArm64;
+        Assert.Equal("linux", a.Os);
+        Assert.Equal("tar.xz", a.Archive);
+        Assert.Equal("chrome", a.Binary);
+        Assert.Equal("linux-arm64", a.AssetGlob);
+        Assert.EndsWith("-linux-arm64.tar.xz", a.Asset);
+        // its own SHA256SUMS.txt label, without a "/" (older SDKs match that line by file name)
+        Assert.Equal("linux-arm64-chrome", a.SumsBinary);
+        // never shares a <cache>/<tag> folder with the x64 build
+        Assert.NotEqual(Release.Linux.Tag, a.Tag);
+        Assert.Equal(Release.Linux.Version, a.Version);
+    }
+
+    [Fact]
+    public void Sums_labels_keep_x64_and_arm64_apart()
+    {
+        var x64 = Release.Linux;
+        var arm = Release.LinuxArm64;
+        var sums = $"{x64.Sha256}  {x64.Asset}\n{x64.ExeSha256}  chrome\n{arm.Sha256}  {arm.Asset}\n{arm.ExeSha256}  {arm.SumsBinary}\n";
+        Assert.Equal((x64.Sha256, x64.ExeSha256), Download.ParseSums(sums, x64.Asset, x64.SumsBinary ?? x64.Binary));
+        Assert.Equal((arm.Sha256, arm.ExeSha256), Download.ParseSums(sums, arm.Asset, arm.SumsBinary!));
+    }
+
+    [Fact]
+    public void Open_platform_key_splits_only_linux_arm64()
+    {
+        Assert.Equal("linux-arm64", Release.OpenPlatformKey("linux", "arm64"));
+        Assert.Equal("linux", Release.OpenPlatformKey("linux", "x64"));
+        Assert.Equal("windows", Release.OpenPlatformKey("windows", "arm64"));
+        Assert.Equal("linux", Release.ProPlatformKey("linux", "arm64")); // no PRO arm64 Linux build
+    }
+
+    [Fact]
     public void PlatformRelease_selects_by_os()
     {
         Assert.Same(Release.Windows, Release.PlatformRelease("windows"));
-        Assert.Same(Release.Linux, Release.PlatformRelease("linux"));
+        Assert.Same(Release.Linux, Release.PlatformRelease("linux", "x64"));
+        Assert.Same(Release.LinuxArm64, Release.PlatformRelease("linux", "arm64"));
+        Assert.Same(Release.Windows, Release.PlatformRelease("windows", "arm64"));
         Assert.Null(Release.PlatformRelease("darwin"));
         Assert.Same(Release.Macos, Release.PlatformRelease("macos", "arm64"));
         Assert.Null(Release.PlatformRelease("macos", "x64"));

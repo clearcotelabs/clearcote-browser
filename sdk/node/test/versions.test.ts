@@ -2,11 +2,11 @@
 // build exists (and is reachable for its tier) BEFORE downloading — so a bad request fails fast with a
 // helpful message instead of getting stuck. Hermetic: the catalog fetch is mocked, no real network.
 
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveVersion } from "../src/download.js";
-import { CATALOG_FALLBACK } from "../src/release.js";
+import { CATALOG_FALLBACK, PLATFORMS, hostArch } from "../src/release.js";
 import { executablePath } from "../src/index.js";
 import { tempDir } from "./helpers/temp.js";
 
@@ -114,5 +114,39 @@ describe("backwards compatibility: version must not change existing precedence",
       if (OLD === undefined) delete process.env.CLEARCOTE_BINARY;
       else process.env.CLEARCOTE_BINARY = OLD;
     }
+  });
+});
+
+describe("resolveVersion on a Linux arm64 host", () => {
+  let platformDesc: PropertyDescriptor;
+  beforeEach(() => {
+    platformDesc = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platformDesc, value: "linux" });
+    vi.spyOn(hostArch, "get").mockReturnValue("arm64");
+  });
+  afterEach(() => {
+    Object.defineProperty(process, "platform", platformDesc);
+    vi.restoreAllMocks();
+    globalThis.fetch = realFetch;
+  });
+
+  it("takes the free build from its linux-arm64 entry and that entry's own tag", async () => {
+    const plan = await resolveVersion("151", false, true, CATALOG_FALLBACK);
+    const arm = PLATFORMS["linux-arm64"];
+    expect(plan.kind).toBe("free");
+    if (plan.kind !== "free") return;
+    expect([plan.rel.asset, plan.rel.sha256, plan.rel.exeSha256, plan.rel.tag, plan.rel.assetGlob]).toEqual([
+      arm.asset, arm.sha256, arm.exeSha256, arm.tag, "linux-arm64",
+    ]);
+  });
+
+  it("never falls back to an x64 build", async () => {
+    mockCatalog(); // no linux-arm64 entry
+    await expect(resolveVersion("149", false)).rejects.toThrow(/for linux-arm64/);
+  });
+
+  it("looks PRO builds up under the unchanged linux key", async () => {
+    mockCatalog();
+    expect(await resolveVersion("150", true)).toEqual({ kind: "pro", version: "150.0.7871.115" });
   });
 });

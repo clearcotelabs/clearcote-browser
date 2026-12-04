@@ -24,7 +24,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import extract from "extract-zip";
-import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
+import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
 import { licenseUserAgent } from "./license.js";
 import { ProManifestError, defaultProLauncher, verifyProManifest } from "./promanifest.js";
 
@@ -292,8 +292,9 @@ async function fetchToFile(url: string, dest: string): Promise<void> {
   writeFileSync(dest, await fetchText(url));
 }
 
-/** Pull the archive + inner-binary hashes out of a SHA256SUMS.txt body. */
-function parseSums(text: string, assetName: string, binary: string): { zip?: string; exe?: string } {
+/** Pull the archive + inner-binary hashes out of a SHA256SUMS.txt body. `binary` is the label the inner
+ * binary has there: the pin's `sumsBinary` ("linux-arm64-chrome") or its file name. */
+export function parseSums(text: string, assetName: string, binary: string): { zip?: string; exe?: string } {
   const out: { zip?: string; exe?: string } = {};
   for (const raw of text.split(/\r?\n/)) {
     const m = raw.trim().match(/^([0-9a-fA-F]{64})\s+[*]?(.+)$/);
@@ -340,7 +341,7 @@ async function resolveLatest(quiet: boolean | undefined): Promise<ResolvedReleas
     if (!asset || !sums) continue;
     let parsed: { zip?: string; exe?: string };
     try {
-      parsed = parseSums(await fetchText(sums.browser_download_url), asset.name, binary);
+      parsed = parseSums(await fetchText(sums.browser_download_url), asset.name, pin.sumsBinary ?? binary);
     } catch {
       continue;
     }
@@ -1540,7 +1541,7 @@ export async function fetchCatalog(quiet?: boolean): Promise<Catalog> {
   }
 }
 
-function catalogAvailable(cat: Catalog, plat: "windows" | "linux" | "macos"): string {
+function catalogAvailable(cat: Catalog, plat: CatalogPlatformKey): string {
   return cat.builds.filter((b) => b.platforms[plat]).map((b) => `${b.version} (${b.tier || "free"})`).join(", ") || "none";
 }
 
@@ -1565,9 +1566,13 @@ export function isProRevisionSelector(selector: string | undefined): boolean {
  */
 export async function resolveVersion(selector: string, hasLicense: boolean, quiet?: boolean, catalog?: Catalog): Promise<VersionPlan> {
   const plat = platKey();
-  if (!plat) throw new Error("Clearcote ships Windows x64, Linux x64 and (PRO) macOS arm64 only.");
+  if (!plat) throw new Error("Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 only.");
+  // The free builds are looked up under the open key ("linux-arm64" on a Linux arm64 host), the PRO builds
+  // under the PRO key, which has no arm64 variant.
+  const freePlat = openPlatformKey() ?? plat;
+  const key = (b: CatalogBuild): CatalogPlatformKey => ((b.tier || "free") === "pro" ? plat : freePlat);
   const cat = catalog ?? (await fetchCatalog(quiet)); // a given catalog (the bundled one): no network
-  const builds = cat.builds.filter((b) => b.platforms[plat]);
+  const builds = cat.builds.filter((b) => b.platforms[key(b)]);
   const sel = String(selector || "").trim();
 
   let cands: CatalogBuild[];
@@ -1579,7 +1584,7 @@ export async function resolveVersion(selector: string, hasLicense: boolean, quie
     cands = builds.filter((b) => b.version === sel); // exact version
   }
   if (!cands.length) {
-    throw new Error(`No Clearcote build matches version '${selector}' for ${plat}. Available: ${catalogAvailable(cat, plat)}.`);
+    throw new Error(`No Clearcote build matches version '${selector}' for ${freePlat}. Available: ${catalogAvailable(cat, freePlat)}.`);
   }
   const pick = cands.reduce((a, b) => (verCmp(b.version, a.version) > 0 ? b : a));
   const tier = pick.tier || "free";
@@ -1593,12 +1598,14 @@ export async function resolveVersion(selector: string, hasLicense: boolean, quie
   }
   if (tier === "pro") return { kind: "pro", version: pick.version };
 
-  const p = pick.platforms[plat]!;
-  if (!p.url || !p.sha256) throw new Error(`Clearcote ${pick.version} is marked free but the catalog has no download for ${plat}.`);
+  const p = pick.platforms[freePlat]!;
+  if (!p.url || !p.sha256) throw new Error(`Clearcote ${pick.version} is marked free but the catalog has no download for ${freePlat}.`);
+  const glob = freePlat === "linux-arm64" ? freePlat : `${freePlat}-x64`;
   const rel: ResolvedRelease = {
-    tag: pick.tag || `v-${pick.version}`,
+    // a platform entry names its own release when it ships from another tag than the build
+    tag: p.tag || pick.tag || `v-${pick.version}`,
     version: pick.version,
-    asset: p.asset || `clearcote-${pick.version}-${plat}-x64.${p.archive === "zip" ? "zip" : "tar.xz"}`,
+    asset: p.asset || `clearcote-${pick.version}-${glob}.${p.archive === "zip" ? "zip" : "tar.xz"}`,
     url: p.url,
     sha256: p.sha256,
     exeSha256: p.exeSha256 || "",
@@ -1606,7 +1613,7 @@ export async function resolveVersion(selector: string, hasLicense: boolean, quie
     os: process.platform,
     archive: p.archive,
     binary: p.binary,
-    assetGlob: `${plat}-x64`,
+    assetGlob: glob,
     unpinned: false, // catalog sha256 is the trust anchor -> sha256-only verify, like a pin
   };
   return { kind: "free", rel };
@@ -2156,7 +2163,7 @@ export function ensureRunnableHere(exe: string): void {
   }
   if (platformRelease() === undefined && pro === null) {
     throw new Error(
-      `Clearcote ships Windows x64, Linux x64 and macOS arm64 binaries — there is no build for this '${process.platform}' machine.\n` +
+      `Clearcote ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is no build for this '${process.platform}' machine.\n` +
         `Run on Windows, Linux or an Apple Silicon Mac (an Intel Mac can use docker: true), or pass executablePath to a compatible binary.\n` +
         `(The binary downloaded and verified fine; it is cached at: ${exe})`
     );
@@ -2176,7 +2183,7 @@ export async function ensureBinary(opts: DownloadOptions = {}): Promise<string> 
       ? "The macOS builds are Apple Silicon only: on an Intel Mac use the Docker image (docker: true). "
       : "";
     throw new Error(
-      `The free Clearcote build ships Windows x64, Linux x64 and macOS arm64 binaries — there is none for this '${process.platform}' machine. ` +
+      `The free Clearcote build ships Windows x64, Linux x64/arm64 and macOS arm64 binaries — there is none for this '${process.platform}' machine. ` +
         `${hint}Or pass executablePath to a compatible binary.`,
     );
   }
