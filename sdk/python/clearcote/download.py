@@ -1888,8 +1888,16 @@ def pro_ensure_binary(license_key, api_base=None, cache_dir=None, quiet=False, v
     ``release_channel="preview"`` (or CLEARCOTE_RELEASE_CHANNEL=preview) gets the newest build for
     this platform, preview or stable. An exact version pin overrides the channel.
     """
-    base_url = (api_base or os.environ.get("CLEARCOTE_LICENSE_API")
-                or "https://www.clearcotelabs.com").rstrip("/")
+    from ._license import _lease_bases
+
+    # Asked on the licence lease server first and on the site when that gives no answer of its own (no
+    # connection, a gateway status, a challenge page): the site's host answered some VPS addresses with a
+    # challenge page, which stopped the launch on a machine with no build installed yet. A base set
+    # explicitly (``api_base``, CLEARCOTE_LICENSE_API, CLEARCOTE_LEASE_API) is asked alone, as for the leases.
+    primary, fallback = _lease_bases(api_base)
+    # The site's URL keys the kept answer, whichever host gave it: answers kept by earlier SDKs still count.
+    base_url = (fallback or primary).rstrip("/")
+    where = f"{primary} and {fallback}" if fallback else primary
     plat = pro_platform_key()  # raises on an Intel Mac: the macOS build is Apple Silicon only
     if plat is None:
         raise RuntimeError("Clearcote PRO ships Windows x64, Linux x64 and macOS arm64 only.")
@@ -1935,9 +1943,10 @@ def pro_ensure_binary(license_key, api_base=None, cache_dir=None, quiet=False, v
     # client (the persona token), and the route holds back a client that names no version.
     from ._license import _user_agent
 
-    def ask():
-        req = urllib.request.Request(
-            url, headers={"Authorization": f"Bearer {license_key}", "User-Agent": _user_agent()})
+    def ask_at(b):
+        """The answer of the host at ``b``; raises _ProSiteBusy when that host gave none of its own."""
+        req = urllib.request.Request(pro_download_url(b, plat, version, channel),
+                                     headers={"Authorization": f"Bearer {license_key}", "User-Agent": _user_agent()})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
                 got = json.loads(resp.read().decode("utf-8"))
@@ -1953,6 +1962,17 @@ def pro_ensure_binary(license_key, api_base=None, cache_dir=None, quiet=False, v
             raise _ProSiteBusy(str(e) or type(e).__name__) from None
         if not isinstance(got, dict):
             raise _ProSiteBusy("the answer is not a JSON object")
+        return got
+
+    def ask():
+        if fallback:
+            from ._license import _with_fallback
+
+            # Anything but a JSON answer from the lease server (also its licence verdict) is asked of the site
+            # once more: the site's answer is the one that counts.
+            got = _with_fallback(primary, fallback, "pro-meta", ask_at, lambda _got: False)
+        else:
+            got = ask_at(primary)
         try:
             _pro_release(got, plat)
         except (RuntimeError, KeyError, TypeError):
@@ -1982,12 +2002,12 @@ def pro_ensure_binary(license_key, api_base=None, cache_dir=None, quiet=False, v
         cached = installed(stale) if stale is not None else None
         if cached:
             if not isinstance(e, _PeerFailed):  # said once per failure, by the launch that asked
-                sys.stderr.write(f"[clearcote] the PRO build lookup at {base_url} failed ({why}); launching the "
+                sys.stderr.write(f"[clearcote] the PRO build lookup at {where} failed ({why}); launching the "
                                  "installed build the last answer named.\n")
                 sys.stderr.flush()
             return cached
         raise RuntimeError(
-            f"Clearcote PRO: the build lookup at {base_url} failed ({why}) and no earlier answer names an "
+            f"Clearcote PRO: the build lookup at {where} failed ({why}) and no earlier answer names an "
             "installed build. Try again in a few minutes; if it keeps failing, contact support.") from None
 
     _log_resolved_channel(meta, channel, plat, quiet)

@@ -246,7 +246,9 @@ def test_an_explicit_base_is_used_alone(lic, monkeypatch, how):
     assert not any("lease.clearcotelabs.com" in u or "test.invalid" in u for u in lic["seen"])
 
 
-def test_the_lease_base_does_not_move_the_pro_download(monkeypatch):
+def test_the_pro_lookup_follows_the_lease_base(monkeypatch):
+    """Since 0.72.3 the PRO build lookup goes where the lease calls go (the lease server answers it too); a lease
+    base set by CLEARCOTE_LEASE_API is asked alone, like the lease calls."""
     monkeypatch.delenv("CLEARCOTE_LICENSE_API", raising=False)
     monkeypatch.setenv("CLEARCOTE_LEASE_API", "https://lease-env.test")
     monkeypatch.setattr(dl, "_kept_pro_meta", lambda key, max_age=None: None)
@@ -261,4 +263,4 @@ def test_the_lease_base_does_not_move_the_pro_download(monkeypatch):
         pytest.skip("no PRO build for this platform")
     with pytest.raises(RuntimeError):
         dl.pro_ensure_binary("cc_lic_x", quiet=True)
-    assert seen["url"].startswith("https://www.clearcotelabs.com/api/v1/download/pro?")
+    assert seen["url"].startswith("https://lease-env.test/api/v1/download/pro?")

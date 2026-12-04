@@ -1472,7 +1472,12 @@ public static class Download
     /// "158" becomes the catalog's full version, which the caller did not pin).
     private static async Task<string> ProEnsureAsync(string licenseKey, ProDownloadOptions opts, string? pinned)
     {
-        var baseUrl = (opts.ApiBase ?? Environment.GetEnvironmentVariable("CLEARCOTE_LICENSE_API") ?? "https://www.clearcotelabs.com").TrimEnd('/');
+        // Asked on the licence lease server first and on the website when that gives no answer of its own
+        // (License.ProLookupRoute). A base set explicitly (ApiBase, CLEARCOTE_LICENSE_API, CLEARCOTE_LEASE_API) is asked alone.
+        var route = License.ProLookupRoute(opts.ApiBase);
+        // The website's URL keys the kept answer, whichever host gave it: answers kept by earlier SDKs still count.
+        var baseUrl = route.Fallback ?? route.Primary;
+        var where = route.Fallback is null ? route.Primary : $"{route.Primary} and {route.Fallback}";
         var plat = Release.ProPlatformKey();   // throws on an Intel Mac: the macOS build is Apple Silicon only
         if (plat is null) throw new Exception("Clearcote PRO ships Windows x64, Linux x64 and macOS arm64 only.");
 
@@ -1510,12 +1515,13 @@ public static class Download
             return hit;
         }
 
-        async Task<string> Ask()
+        // The answer of the host at `b`, its manifest checked; throws ProSiteBusyException when that host gave none of its own.
+        async Task<string> AskAt(string b)
         {
             using var client = SdkHttp.Create();
             // Well under the 60 s after which the other launches take the machine's lock over.
             client.Timeout = TimeSpan.FromSeconds(30);
-            using var req = new HttpRequestMessage(HttpMethod.Get, proUrl);
+            using var req = new HttpRequestMessage(HttpMethod.Get, ProDownloadUrl(b, plat, opts.Version, channel));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", licenseKey);
             // Named with the SDK version (clearcote-sdk-dotnet/<v>): since 156-r51 a build can need a minimum
             // client (the persona token), and the route holds back a client that names no version.
@@ -1554,11 +1560,18 @@ public static class Download
                     // Throws when it names no usable download, or when its signed manifest does not pass: such an
                     // answer is never kept, and nothing is downloaded on it.
                     VerifiedProRelease(got.RootElement, plat, pinned);
-                    var raw = got.RootElement.GetRawText();
-                    KeepProMeta(metaId, raw); // only an answer that names a usable build
-                    return raw;
+                    return got.RootElement.GetRawText();
                 }
             }
+        }
+
+        async Task<string> Ask()
+        {
+            // Anything but a usable answer from the lease server (also its licence verdict) is asked of the website
+            // once more: the website's answer is the one that counts.
+            var raw = await License.WithPrimaryFallbackAsync(route, "pro-meta", AskAt).ConfigureAwait(false);
+            KeepProMeta(metaId, raw); // only an answer that names a usable build
+            return raw;
         }
 
         // An answer a peer kept while this call waited. It comes from the same file, so its manifest is checked like
@@ -1591,7 +1604,7 @@ public static class Download
             if (stale is not null && Installed(stale) is { } kept)
             {
                 if (e is not PeerFailedException) // said once per failure, by the launch that asked
-                    Console.Error.WriteLine($"[clearcote] the PRO build lookup at {baseUrl} failed ({why}); launching the " +
+                    Console.Error.WriteLine($"[clearcote] the PRO build lookup at {where} failed ({why}); launching the " +
                                             "installed build the last answer named.");
                 return kept;
             }
@@ -1599,9 +1612,9 @@ public static class Download
             // launch on it.
             if (keptRefused is not null)
                 throw new ProManifestException(keptRefused.Reason,
-                    $"{keptRefused.Message} (That was the last answer kept on this machine; the build lookup at {baseUrl} " +
+                    $"{keptRefused.Message} (That was the last answer kept on this machine; the build lookup at {where} " +
                     $"failed ({why}), so there is no new one.)", keptRefused);
-            throw new Exception($"Clearcote PRO: the build lookup at {baseUrl} failed ({why}) and no earlier answer names an " +
+            throw new Exception($"Clearcote PRO: the build lookup at {where} failed ({why}) and no earlier answer names an " +
                                 "installed build. Try again in a few minutes; if it keeps failing, contact support.");
         }
 

@@ -922,7 +922,8 @@ const browser = await launch({ fingerprint: "seed-123", licenseKey: "cc_lic_..."
 
 When a key is present the SDK:
 
-1. **downloads the PRO binary** via the site's authenticated `GET /api/v1/download/pro` route
+1. **downloads the PRO binary** via the authenticated `GET /api/v1/download/pro` route, asked on the
+   licence lease server first and `www.clearcotelabs.com` when that gives no answer of its own
    (short-lived signed URL), verified against its SHA-256 exactly like the free pin, then cached;
 2. **checks out one concurrency slot for each browser** from the licence lease server
    (`lease.clearcotelabs.com`, with `www.clearcotelabs.com` as its fallback) — a background heartbeat
@@ -934,7 +935,7 @@ Resolution order for the binary is **`executablePath` → `CLEARCOTE_BINARY` →
 free** — an explicit binary always wins. A revoked/expired key raises (`ConcurrencyLimitError` /
 `LicenseRevokedError` / `LicenseError`); it never silently downgrades to the free binary. Override
 the backend with `licenseApiBase` or `CLEARCOTE_LICENSE_API` (every licence call), or only the lease
-calls with `CLEARCOTE_LEASE_API`.
+calls (and the PRO build lookup) with `CLEARCOTE_LEASE_API`.
 
 ## License
 

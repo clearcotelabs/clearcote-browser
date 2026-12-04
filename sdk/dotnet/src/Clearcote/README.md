@@ -101,11 +101,12 @@ var browser = await Clearcote.Clearcote.LaunchAsync(new LaunchOptions
 
 Binary resolution order: **`ExecutablePath` → `CLEARCOTE_BINARY` env → PRO (when licensed) → free**. A
 revoked/expired key throws (`ConcurrencyLimitError` / `LicenseRevokedError` / `LicenseError`) — it never
-silently downgrades to the free binary. Each browser checks out its own slot from the licence lease server
+silently downgrades to the free binary. The PRO build lookup asks the licence lease server first and
+`www.clearcotelabs.com` when that gives no answer of its own. Each browser checks out its own slot from the licence lease server
 (`lease.clearcotelabs.com`, with `www.clearcotelabs.com` as its fallback); a background heartbeat keeps it
 alive and rotates the token, and the slot is released when the browser closes. A paid licence still launches
 on its last run-token while the lease server cannot be reached. Override the backend with `LicenseApiBase` or
-`CLEARCOTE_LICENSE_API` (every licence call), or only the lease calls with `CLEARCOTE_LEASE_API`.
+`CLEARCOTE_LICENSE_API` (every licence call), or only the lease calls (and the PRO build lookup) with `CLEARCOTE_LEASE_API`.
 
 ## Persistent profile
 

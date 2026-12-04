@@ -177,7 +177,7 @@ export function licenseApiBase(explicit?: string): string {
 }
 
 /** Where the lease calls go: one base, or the lease server with a fallback for when it cannot be reached. */
-interface LeaseRoute {
+export interface LeaseRoute {
   primary: string;
   fallback: string | null;
 }
@@ -185,8 +185,8 @@ interface LeaseRoute {
 /**
  * The lease call bases (checkout, heartbeat, check-in, seats). A base that is set is the only one used:
  * `licenseApiBase` > CLEARCOTE_LICENSE_API > CLEARCOTE_LEASE_API. Otherwise the licence lease server, with
- * clearcotelabs.com as its fallback. Every other licence route (the PRO download, device login) keeps
- * {@link licenseApiBase}.
+ * clearcotelabs.com as its fallback. The PRO build lookup uses the same bases since 0.72.3
+ * ({@link proLookupRoute}); every other licence route (device login) keeps {@link licenseApiBase}.
  */
 function leaseRoute(opts: LicenseOptions, env: Record<string, string | undefined> = process.env): LeaseRoute {
   const set = opts.licenseApiBase || env.CLEARCOTE_LICENSE_API || env.CLEARCOTE_LEASE_API;
@@ -232,6 +232,33 @@ async function leaseCall(route: LeaseRoute, via: ProxySpec | null, send: (base: 
     /* not reached: the fallback below */
   }
   primarySkippedUntil.set(key, Date.now() + leaseDefaults.breakerMs);
+  return send(route.fallback);
+}
+
+/**
+ * The PRO build lookup's bases: the same as the lease calls' ({@link leaseRoute}). The lease server answers it
+ * too since 2026-12-04, so a launch no longer depends on the site's host alone (its challenge page stopped
+ * launches from some VPS addresses on machines with no build installed yet).
+ */
+export function proLookupRoute(apiBase?: string, env: Record<string, string | undefined> = process.env): LeaseRoute {
+  return leaseRoute({ licenseApiBase: apiBase } as LicenseOptions, env);
+}
+
+/**
+ * `send(primary)`, and once more `send(fallback)` when the primary threw (no connection, a gateway status, a
+ * challenge page, or any answer the caller does not take from it); the primary is then skipped for
+ * `leaseDefaults.breakerMs`. The fallback's own error is the one thrown.
+ */
+export async function withPrimaryFallback<T>(route: LeaseRoute, key: string, send: (base: string) => Promise<T>): Promise<T> {
+  if (!route.fallback) return send(route.primary);
+  const k = `${route.primary}|${key}`;
+  if ((primarySkippedUntil.get(k) ?? 0) > Date.now()) return send(route.fallback);
+  try {
+    return await send(route.primary);
+  } catch {
+    /* not the lease server's answer: the fallback below */
+  }
+  primarySkippedUntil.set(k, Date.now() + leaseDefaults.breakerMs);
   return send(route.fallback);
 }
 

@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import extract from "extract-zip";
 import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
-import { licenseUserAgent } from "./license.js";
+import { licenseUserAgent, proLookupRoute, withPrimaryFallback } from "./license.js";
 import { ProManifestError, defaultProLauncher, verifyProManifest } from "./promanifest.js";
 
 /**
@@ -1956,7 +1956,12 @@ export function proPins(selector: string | undefined): { revision?: string; vers
 
 /** {@link proEnsureBinary}; `pinned` is the selector the caller wrote (the route may be asked for another, see ensureVersion). */
 async function proEnsure(licenseKey: string, opts: ProDownloadOptions, pinned: string | undefined): Promise<string> {
-  const baseUrl = (opts.apiBase || process.env.CLEARCOTE_LICENSE_API || "https://www.clearcotelabs.com").replace(/\/$/, "");
+  // Asked on the licence lease server first and on the site when that gives no answer of its own (see
+  // proLookupRoute). A base set explicitly (apiBase, CLEARCOTE_LICENSE_API, CLEARCOTE_LEASE_API) is asked alone.
+  const route = proLookupRoute(opts.apiBase);
+  // The site's URL keys the kept answer, whichever host gave it: answers kept by earlier SDKs still count.
+  const baseUrl = route.fallback ?? route.primary;
+  const where = route.fallback ? `${route.primary} and ${route.fallback}` : route.primary;
   const plat = proPlatformKey(); // throws on an Intel Mac: the macOS build is Apple Silicon only
   if (!plat) throw new Error("Clearcote PRO ships Windows x64, Linux x64 and macOS arm64 only.");
 
@@ -2008,12 +2013,13 @@ async function proEnsure(licenseKey: string, opts: ProDownloadOptions, pinned: s
     }
   }
 
-  const ask = async (): Promise<ProMeta> => {
+  /** The answer of the host at `base`; throws ProSiteBusy when that host gave none of its own. */
+  const askAt = async (base: string): Promise<unknown> => {
     let res: Response;
     try {
       // Named with the SDK version (clearcote-sdk-node/<v>): since 156-r51 a build can need a minimum
       // client (the persona token), and the route holds back a client that names no version.
-      res = await fetch(proUrl, {
+      res = await fetch(proDownloadUrl(base, plat, opts.version, channel), {
         redirect: "follow",
         headers: { authorization: `Bearer ${licenseKey}`, "User-Agent": licenseUserAgent() },
         signal: AbortSignal.timeout(30_000),
@@ -2039,6 +2045,13 @@ async function proEnsure(licenseKey: string, opts: ProDownloadOptions, pinned: s
       throw new ProSiteBusy(fetchErrorText(e)); // cut off mid-answer, or an answer that is not JSON
     }
     if (!got || typeof got !== "object" || Array.isArray(got)) throw new ProSiteBusy("the answer is not a JSON object");
+    return got;
+  };
+
+  const ask = async (): Promise<ProMeta> => {
+    // Anything but a JSON answer from the lease server (also its licence verdict) is asked of the site once
+    // more: the site's answer is the one that counts.
+    const got = await withPrimaryFallback(route, "pro-meta", askAt);
     // Only an answer naming a download is kept: "nothing published" is asked again next time. Its release
     // manifest is checked first, so an answer that fails is never kept (for this process or a waiting peer).
     if (proMetaUsable(got as ProMeta, plat)) {
@@ -2065,19 +2078,19 @@ async function proEnsure(licenseKey: string, opts: ProDownloadOptions, pinned: s
     } catch (bad) {
       if (!(bad instanceof ProManifestError)) throw bad;
       throw new ProManifestError(bad.reason,
-        `${bad.detail} (this is the answer kept from an earlier launch; the build lookup at ${baseUrl} failed: ${why})`);
+        `${bad.detail} (this is the answer kept from an earlier launch; the build lookup at ${where} failed: ${why})`);
     }
     if (cached) {
       if (!(e instanceof PeerFailed)) {
         // Said once per failure, by the launch that asked; always, even when quiet: the launch did not get
         // the site's current answer.
-        process.stderr.write(`[clearcote] the PRO build lookup at ${baseUrl} failed (${why}); launching the ` +
+        process.stderr.write(`[clearcote] the PRO build lookup at ${where} failed (${why}); launching the ` +
           "installed build the last answer named.\n");
       }
       return cached;
     }
     throw new Error(
-      `Clearcote PRO: the build lookup at ${baseUrl} failed (${why}) and no earlier answer names an ` +
+      `Clearcote PRO: the build lookup at ${where} failed (${why}) and no earlier answer names an ` +
         "installed build. Try again in a few minutes; if it keeps failing, contact support.",
     );
   }

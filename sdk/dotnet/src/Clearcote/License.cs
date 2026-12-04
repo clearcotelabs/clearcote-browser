@@ -439,7 +439,7 @@ public static class License
 
     // ── lease API base ───────────────────────────────────────────────────────
     // The lease calls (checkout, heartbeat, check-in, seats) go to the licence lease server, with the website
-    // as the fallback when it cannot be reached. Every other licence route (the PRO download) keeps ApiBase.
+    // as the fallback when it cannot be reached. So does the PRO build lookup since 0.72.3 (ProLookupRoute).
     // Internal, not const: tests point them at local servers.
     internal static string DefaultLeaseBase = "https://lease.clearcotelabs.com";
     internal static string FallbackLeaseBase = DefaultApiBase;
@@ -462,6 +462,26 @@ public static class License
                                   Environment.GetEnvironmentVariable("CLEARCOTE_LEASE_API") })
             if (!string.IsNullOrWhiteSpace(b)) return new LeaseRoute(b.Trim().TrimEnd('/'), null);
         return new LeaseRoute(DefaultLeaseBase.TrimEnd('/'), FallbackLeaseBase.TrimEnd('/'));
+    }
+
+    /// The PRO build lookup's route: the same as the lease calls' (<see cref="LeaseRouteFor"/>). The lease server
+    /// answers it too since 2026-12-04, so a launch no longer depends on the website's host alone (its challenge
+    /// page stopped launches from some VPS addresses on machines with no build installed yet).
+    internal static LeaseRoute ProLookupRoute(string? apiBase) => LeaseRouteFor(new LicenseOptions { LicenseApiBase = apiBase });
+
+    /// <paramref name="send"/> on the primary, and once more on the fallback when the primary threw (no
+    /// connection, a gateway status, a challenge page, or any answer the caller does not take from it); the
+    /// primary is then skipped for <see cref="PrimarySkipFor"/>. The fallback's own error is the one thrown.
+    internal static async Task<T> WithPrimaryFallbackAsync<T>(LeaseRoute route, string key, Func<string, Task<T>> send)
+    {
+        if (route.Fallback is null) return await send(route.Primary).ConfigureAwait(false);
+        var k = $"{route.Primary}|{key}";
+        if (_primaryDownUntil.TryGetValue(k, out var until) && Environment.TickCount64 < until)
+            return await send(route.Fallback).ConfigureAwait(false);
+        try { return await send(route.Primary).ConfigureAwait(false); }
+        catch (Exception) { /* not the lease server's answer: the fallback below */ }
+        _primaryDownUntil[k] = Environment.TickCount64 + (long)PrimarySkipFor.TotalMilliseconds;
+        return await send(route.Fallback).ConfigureAwait(false);
     }
 
     // A failure to answer, not an answer: the call goes to the fallback. Anything the lease server itself

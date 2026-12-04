@@ -14,7 +14,8 @@ licences without a cap get one lease per browser instead (``lease_scope: "browse
 ``_BrowserLease``.
 
 The lease calls go to the licence lease server, and to the site when that cannot be reached (see
-``_lease_bases``); every other call (the PRO download, device login) stays on the site.
+``_lease_bases``). So does the PRO build lookup since 0.72.3 (download.pro_ensure_binary); every other call
+(device login) stays on the site.
 """
 from __future__ import annotations
 
