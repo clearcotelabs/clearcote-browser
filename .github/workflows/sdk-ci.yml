@@ -1,4 +1,4 @@
-# Unit tests for the Node and Python SDKs + the version-drift guard for the pin in all
+# Unit tests for the Node, Python and .NET SDKs + the version-drift guard for the pin in all
 # three SDKs (Node, Python, .NET).
 # Runs on every PR / push that touches the SDKs, and is reused by the publish
 # workflows (workflow_call) so a release can never go out with failing tests or a
@@ -120,6 +120,24 @@ jobs:
           pytest -q
           left="$(ls -A "$TMPDIR" | grep -v '^pytest-of-' || true)"
           if [ -n "$left" ]; then echo "::error::the test run left these in its temp directory:"; echo "$left"; exit 1; fi
+
+  # The same restore / build / test the NuGet publish runs (nuget.yml), but on every push and PR, so a .NET
+  # break shows up next to the Node and Python ones instead of only when a dotnet-v tag is being published.
+  dotnet:
+    name: dotnet SDK tests
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/dotnet
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet restore Clearcote.sln
+      - run: dotnet build Clearcote.sln -c Release --no-restore
+      - run: dotnet test Clearcote.sln -c Release --no-build
 
   release-pin:
     name: version-drift guard
