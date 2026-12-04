@@ -452,8 +452,10 @@ def _resolve_latest(quiet):
     except Exception as exc:  # noqa: BLE001
         _log(quiet, f"auto-update: couldn't reach GitHub ({exc}); using pinned {RELEASE['tag']}")
         return None
+    # Skip drafts AND prereleases: a prerelease can be a one-platform build (pre.24 macOS, pre.26 Linux
+    # arm64) that also re-ships the other platforms' archives; auto-update must not move everyone to it.
     releases = sorted(
-        (r for r in data if r and not r.get("draft")),
+        (r for r in data if r and not r.get("draft") and not r.get("prerelease")),
         key=lambda r: r.get("published_at") or "",
         reverse=True,
     )
@@ -499,6 +501,21 @@ def _has_gpg():
         return False
 
 
+def _validsig_by(status_out, fpr):
+    """True when gpg --status-fd output has a VALIDSIG made by ``fpr`` (signing subkey or primary key).
+
+    Decided on the status line, not the exit code: gpg can exit non-zero over agent noise on a good
+    signature, and a published key file holding a second key must not be able to sign for us.
+    """
+    want = fpr.upper()
+    for ln in (status_out or "").splitlines():
+        parts = ln.split()
+        if len(parts) >= 3 and parts[0] == "[GNUPG:]" and parts[1] == "VALIDSIG":
+            if parts[2].upper() == want or parts[-1].upper() == want:
+                return True
+    return False
+
+
 def _gpg_verify(rel, sums_body, quiet):
     """Best-effort: import the published key into a throwaway keyring, confirm its fingerprint
     matches the pinned one, then verify SHA256SUMS.txt.asc. Returns "ok" | "skipped" | "failed".
@@ -519,20 +536,23 @@ def _gpg_verify(rel, sums_body, quiet):
         )
 
     try:
-        with open(sums_path, "w", encoding="utf-8") as f:
-            f.write(sums_body)
+        # Bytes, never text mode: on Windows text mode turns LF into CRLF and the signature no longer matches.
+        with open(sums_path, "wb") as f:
+            f.write(sums_body.encode("utf-8"))
         with open(key_path, "wb") as f:
             f.write(_http_get(rel["key_url"]))
         with open(asc_path, "wb") as f:
             f.write(_http_get(rel["asc_url"]))
-        if gpg("--import", key_path).returncode != 0:
-            return "failed"
+        # The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
+        # on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
+        gpg("--import", key_path)
         shown = gpg("--with-colons", "--fingerprint")
         fprs = [ln.split(":")[9] for ln in shown.stdout.splitlines() if ln.startswith("fpr:")]
         if SIGNING_KEY_FPR not in fprs:
             _log(quiet, f"auto-update: signing key fingerprint mismatch (expected {SIGNING_KEY_FPR})")
             return "failed"
-        return "ok" if gpg("--verify", asc_path, sums_path).returncode == 0 else "failed"
+        verified = gpg("--status-fd", "1", "--verify", asc_path, sums_path)
+        return "ok" if _validsig_by(verified.stdout, SIGNING_KEY_FPR) else "failed"
     except Exception:  # noqa: BLE001
         return "failed"
     finally:

@@ -28,6 +28,8 @@
     <!-- The bench summary fixture and its expected lines (same files as sdk/python and sdk/node tests/data). -->
     <None Update="data\bench_raw.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="data\bench_lines.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The real v0.1.0-pre.26 SHA256SUMS.txt + .asc + signing key (same files as the Python and Node gpg tests). -->
+    <None Include="..\..\..\testdata\gpg_pre26\*.*" Exclude="..\..\..\testdata\gpg_pre26\.gitattributes" LinkBase="gpg_pre26" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

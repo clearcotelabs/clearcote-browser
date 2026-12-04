@@ -454,7 +454,7 @@ public static class Download
         return (zip, exe);
     }
 
-    private static async Task<ReleaseInfo?> ResolveLatestAsync(bool quiet)
+    internal static async Task<ReleaseInfo?> ResolveLatestAsync(bool quiet)
     {
         var pin = Release.PlatformRelease();
         if (pin is null) return null;
@@ -477,7 +477,11 @@ public static class Download
             return null;
         }
         var releases = list.EnumerateArray()
-            .Where(r => r.ValueKind == JsonValueKind.Object && !(r.TryGetProperty("draft", out var d) && d.GetBoolean()))
+            // Skip drafts AND prereleases: a prerelease can be a one-platform build (pre.24 macOS, pre.26 Linux
+            // arm64) that also re-ships the other platforms' archives; auto-update must not move everyone to it.
+            .Where(r => r.ValueKind == JsonValueKind.Object
+                && !(r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)
+                && !(r.TryGetProperty("prerelease", out var pr) && pr.ValueKind == JsonValueKind.True))
             .OrderByDescending(r => r.TryGetProperty("published_at", out var p) ? p.GetString() ?? "" : "");
         foreach (var r in releases)
         {
@@ -534,12 +538,30 @@ public static class Download
         psi.ArgumentList.Add("--homedir"); psi.ArgumentList.Add(home); psi.ArgumentList.Add("--batch");
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
+        var stderr = p.StandardError.ReadToEndAsync(); // drain both pipes so a chatty gpg cannot block
         stdout = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
+        _ = stderr.Result;
         return p.ExitCode;
     }
 
-    private static async Task<string> GpgVerifyAsync(ReleaseInfo rel, string sumsBody, string tmp, bool quiet)
+    /// True when gpg --status-fd output has a VALIDSIG made by <paramref name="fpr"/> (signing subkey or primary key).
+    /// Decided on the status line, not the exit code: gpg can exit non-zero over agent noise on a good signature,
+    /// and a published key file holding a second key must not be able to sign for us.
+    internal static bool ValidSigBy(string statusOut, string fpr)
+    {
+        foreach (var ln in statusOut.Split('\n'))
+        {
+            var parts = ln.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && parts[0] == "[GNUPG:]" && parts[1] == "VALIDSIG"
+                && (string.Equals(parts[2], fpr, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(parts[^1], fpr, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
+    internal static async Task<string> GpgVerifyAsync(ReleaseInfo rel, string sumsBody, string tmp, bool quiet)
     {
         if (rel.AscUrl is null || rel.KeyUrl is null) return "skipped";
         if (!HasGpg()) { Log(quiet, "auto-update: gpg not found — skipping signature check (zip is still SHA-256-verified)"); return "skipped"; }
@@ -552,11 +574,14 @@ public static class Download
             await File.WriteAllTextAsync(sumsPath, sumsBody).ConfigureAwait(false);
             await File.WriteAllTextAsync(keyPath, await FetchTextAsync(rel.KeyUrl).ConfigureAwait(false)).ConfigureAwait(false);
             await File.WriteAllTextAsync(ascPath, await FetchTextAsync(rel.AscUrl).ConfigureAwait(false)).ConfigureAwait(false);
-            if (Gpg(home, new[] { "--import", keyPath }, out _) != 0) return "failed";
+            // The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
+            // on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
+            Gpg(home, new[] { "--import", keyPath }, out _);
             Gpg(home, new[] { "--with-colons", "--fingerprint" }, out var shown);
             var fprs = shown.Split('\n').Where(l => l.StartsWith("fpr:")).Select(l => l.Split(':')[9]);
             if (!fprs.Contains(Release.SigningKeyFpr)) { Log(quiet, $"auto-update: signing key fingerprint mismatch (expected {Release.SigningKeyFpr})"); return "failed"; }
-            return Gpg(home, new[] { "--verify", ascPath, sumsPath }, out _) == 0 ? "ok" : "failed";
+            Gpg(home, new[] { "--status-fd", "1", "--verify", ascPath, sumsPath }, out var status);
+            return ValidSigBy(status, Release.SigningKeyFpr) ? "ok" : "failed";
         }
         catch { return "failed"; }
         finally { try { Directory.Delete(home, true); } catch { } }

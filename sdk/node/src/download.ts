@@ -97,7 +97,7 @@ export interface DownloadOptions {
 }
 
 /** A resolved release to fetch — either the pinned {@link RELEASE} or one discovered at runtime. */
-interface ResolvedRelease extends ReleaseInfo {
+export interface ResolvedRelease extends ReleaseInfo {
   /** True when discovered via the GitHub API (un-pinned) rather than baked into the SDK. */
   unpinned: boolean;
   /** URL of SHA256SUMS.txt.asc (auto-update only) for optional GPG verification. */
@@ -312,7 +312,7 @@ function reEscape(s: string): string {
 }
 
 /** Resolve the newest non-draft GitHub release with THIS platform's asset + SHA256SUMS.txt. */
-async function resolveLatest(quiet: boolean | undefined): Promise<ResolvedRelease | null> {
+export async function resolveLatest(quiet: boolean | undefined): Promise<ResolvedRelease | null> {
   const pin = platformRelease();
   if (!pin) return null; // unsupported OS -> nothing to auto-resolve
   const { assetGlob: glob, binary, os: pinOs, archive } = pin;
@@ -331,8 +331,10 @@ async function resolveLatest(quiet: boolean | undefined): Promise<ResolvedReleas
     log(quiet, `auto-update: couldn't reach GitHub (${(e as Error).message}); using pinned ${RELEASE.tag}`);
     return null;
   }
+  // Skip drafts AND prereleases: a prerelease can be a one-platform build (pre.24 macOS, pre.26 Linux
+  // arm64) that also re-ships the other platforms' archives; auto-update must not move everyone to it.
   const releases = list
-    .filter((r) => r && !r.draft)
+    .filter((r) => r && !r.draft && !r.prerelease)
     .sort((a, b) => String(b.published_at || "").localeCompare(String(a.published_at || "")));
   for (const r of releases) {
     const assets: any[] = r.assets || [];
@@ -367,6 +369,22 @@ async function resolveLatest(quiet: boolean | undefined): Promise<ResolvedReleas
   return null;
 }
 
+/**
+ * True when gpg --status-fd output has a VALIDSIG made by `fpr` (signing subkey or primary key).
+ * Decided on the status line, not the exit code: gpg can exit non-zero over agent noise on a good
+ * signature, and a published key file holding a second key must not be able to sign for us.
+ */
+export function validsigBy(statusOut: string, fpr: string): boolean {
+  const want = fpr.toUpperCase();
+  for (const ln of statusOut.split(/\r?\n/)) {
+    const parts = ln.trim().split(/\s+/);
+    if (parts.length >= 3 && parts[0] === "[GNUPG:]" && parts[1] === "VALIDSIG") {
+      if (parts[2].toUpperCase() === want || parts[parts.length - 1].toUpperCase() === want) return true;
+    }
+  }
+  return false;
+}
+
 function hasGpg(): boolean {
   try {
     return spawnSync("gpg", ["--version"], { stdio: "ignore" }).status === 0;
@@ -381,7 +399,7 @@ function hasGpg(): boolean {
  * Returns "ok" | "skipped" (no gpg / no signature) | "failed". A "failed" result is treated as a
  * hard error by the caller; "skipped" proceeds (integrity is still guaranteed by the SHA-256 check).
  */
-async function gpgVerifyAsync(
+export async function gpgVerifyAsync(
   rel: ResolvedRelease,
   sumsBody: string,
   tmp: string,
@@ -398,10 +416,12 @@ async function gpgVerifyAsync(
   const ascPath = path.join(home, "SHA256SUMS.txt.asc");
   const gpg = (args: string[]) => spawnSync("gpg", ["--homedir", home, "--batch", ...args], { encoding: "utf8" });
   try {
-    writeFileSync(sumsPath, sumsBody);
+    writeFileSync(sumsPath, Buffer.from(sumsBody, "utf8"));
     await fetchToFile(rel.keyUrl, keyPath);
     await fetchToFile(rel.ascUrl, ascPath);
-    if (gpg(["--import", keyPath]).status !== 0) return "failed";
+    // The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
+    // on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
+    gpg(["--import", keyPath]);
     const shown = gpg(["--with-colons", "--fingerprint"]);
     const fprs = (shown.stdout || "")
       .split(/\r?\n/)
@@ -411,8 +431,8 @@ async function gpgVerifyAsync(
       log(quiet, `auto-update: signing key fingerprint mismatch (expected ${SIGNING_KEY_FPR})`);
       return "failed";
     }
-    const verified = gpg(["--verify", ascPath, sumsPath]);
-    return verified.status === 0 ? "ok" : "failed";
+    const verified = gpg(["--status-fd", "1", "--verify", ascPath, sumsPath]);
+    return validsigBy(verified.stdout || "", SIGNING_KEY_FPR) ? "ok" : "failed";
   } catch {
     return "failed";
   } finally {
