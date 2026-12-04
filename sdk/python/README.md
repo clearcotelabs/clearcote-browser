@@ -1013,10 +1013,10 @@ or set the environment variable globally:
 CLEARCOTE_AUTO_UPDATE=1
 ```
 
-With `auto_update`, the SDK resolves the **newest GitHub release**, downloads its zip, and verifies
+With `auto_update`, the SDK resolves the **newest GitHub release** (pre-releases are skipped), downloads its zip, and verifies
 it against that release's published `SHA256SUMS.txt`. When a **`gpg`** binary is available it
 additionally imports the release's public key, confirms its fingerprint equals the pinned
-`CA96F185 F96A693A EDB3AC1F CB00D851 B7A86B0F`, and verifies the signed checksum — so an
+`CA96F185 F96A693A EDB3AC1F CB00D851 B7A86B0F`, and verifies that the checksum is signed by that key — so an
 auto-resolved build is cryptographically authenticated, not just downloaded. If GitHub is
 unreachable it falls back to the pinned release; if the latest release *is* the pinned one, the
 audited baked-in hashes are used. Each build is cached per tag, so this only downloads when a new
