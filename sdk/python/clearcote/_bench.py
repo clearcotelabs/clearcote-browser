@@ -63,7 +63,7 @@ def _reg_values(key, *args):
     """``reg query`` values as ``[(name, data)]`` (every value of every subkey with ``/s``). The registry,
     not WMI: PowerShell's Get-CimInstance takes 1-2 s to start, reg.exe answers in ~50 ms."""
     out = []
-    for line in _run(["reg", "query", key, *args]).splitlines():
+    for line in _run(["reg", "query", key, *args], PROBE_TIMEOUT).splitlines():
         m = re.match(r"^\s+(\S+)\s+REG_\w+\s+(.*)$", line)
         if m:
             out.append((m.group(1), m.group(2).strip()))
@@ -101,23 +101,85 @@ def _windows_memory():
     return s.ullTotalPhys, s.ullAvailPhys
 
 
+# Every host probe that starts a program gives up after this many seconds and reports what it has.
+PROBE_TIMEOUT = 3
+
+# PCI vendor ids for the /sys/class/drm fallback (no lspci, as in slim containers).
+PCI_VENDORS = {"10de": "NVIDIA", "1002": "AMD", "8086": "Intel", "1af4": "virtio GPU", "1234": "QEMU standard VGA",
+               "15ad": "VMware SVGA", "80ee": "VirtualBox Graphics", "1a03": "ASPEED", "102b": "Matrox",
+               "1414": "Microsoft Hyper-V video", "1013": "Cirrus Logic", "1b36": "QEMU qxl"}
+
+# The persona variables the Docker image reads (docker/serve.py) that matter for a block report. Only these
+# are reported, never the rest of the environment.
+PERSONA_ENV = ("CC_PLATFORM", "CC_PLATFORM_VERSION", "CC_HEADLESS")
+
+
+def lspci_adapters(text):
+    """The display adapters in ``lspci`` output: its VGA, 3D and display controller lines, without the slot."""
+    return [re.sub(r"^\S+\s+[^:]+:\s*", "", line).strip()
+            for line in (text or "").split("\n") if re.search(r"vga|3d controller|display controller", line, re.I)]
+
+
+def drm_adapter(vendor, device):
+    """A /sys/class/drm card's PCI ids ("0x10de", "0x2484") as "NVIDIA [10de:2484]"."""
+    v = (vendor or "").strip().lower().replace("0x", "")
+    d = (device or "").strip().lower().replace("0x", "")
+    return f"{PCI_VENDORS.get(v, 'PCI vendor')} [{v or '?'}:{d or '?'}]"
+
+
+def container_name(dockerenv=False, containerenv=False, cgroup="", kubernetes=False, clearcote_image=False):
+    """"Docker", "Podman", "Kubernetes", ... from the markers a container leaves, with " (Clearcote image)" in
+    the Clearcote Docker image; None outside a container."""
+    cg = (cgroup or "").lower()
+    name = ("Docker" if dockerenv else "Podman" if containerenv or "libpod" in cg else
+            "Kubernetes" if kubernetes or "kubepods" in cg else "Docker" if "docker" in cg else
+            "LXC" if "lxc" in cg else "containerd" if "containerd" in cg else None)
+    if clearcote_image:
+        return f"{name or 'Docker'} (Clearcote image)"
+    return name
+
+
+def display_kind(env):
+    """Linux: "x11" or "wayland" when a display is set (a headed browser can open), else "none"."""
+    if env.get("DISPLAY"):
+        return "x11"
+    if env.get("WAYLAND_DISPLAY"):
+        return "wayland"
+    return "none"
+
+
+def persona_env(env):
+    """The persona variables that are set (``PERSONA_ENV`` only), values cut to 40 characters."""
+    return {k: str(env[k]).strip()[:40] for k in PERSONA_ENV if str(env.get(k) or "").strip()}
+
+
 def _windows_host():
     nt = dict(_reg_values(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
     bios = dict(_reg_values(r"HKLM\HARDWARE\DESCRIPTION\System\BIOS"))
     cpu = dict(_reg_values(r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
-    gpu = list(dict.fromkeys(v for _k, v in _reg_values(WINDOWS_DISPLAY_CLASS, "/s", "/v", "DriverDesc") if v))
     hw = f"{bios.get('SystemManufacturer', '')} {bios.get('SystemProductName', '')}".strip()
-    total, free = _windows_memory()
+    try:
+        total, free = _windows_memory()
+    except Exception:  # noqa: BLE001
+        total, free = 0, 0
     return {
         "cpu": {"model": (cpu.get("ProcessorNameString") or _platform.processor() or "unknown").strip(),
                 "threads": _threads()},
         "memory": {"totalMB": _half_up(total / 2 ** 20), "freeMB": _half_up(free / 2 ** 20)},
-        "os": windows_name(nt.get("ProductName", ""), _dword(nt.get("CurrentMajorVersionNumber")),
-                           _dword(nt.get("CurrentMinorVersionNumber")), nt.get("CurrentBuild", "")),
+        # reg.exe timed out (a machine under heavy load): the version the runtime knows, without the edition.
+        "os": (windows_name(nt.get("ProductName", ""), _dword(nt.get("CurrentMajorVersionNumber")),
+                            _dword(nt.get("CurrentMinorVersionNumber")), nt.get("CurrentBuild", "")) if nt else
+               windows_name("", *(_platform.version().split(".") + ["", "", ""])[:3])),
         "virtual": f"virtual machine ({hw})" if VIRTUAL_HW.search(hw) else None,
         "remoteSession": os.environ.get("SESSIONNAME", "").lower().startswith("rdp-"),
-        "gpu": {"adapters": gpu, "software": not any(not SOFTWARE_GPU.search(x) for x in gpu)},
+        "container": None,
+        "display": None,
     }
+
+
+def _windows_gpu():
+    gpu = list(dict.fromkeys(v for _k, v in _reg_values(WINDOWS_DISPLAY_CLASS, "/s", "/v", "DriverDesc") if v))
+    return {"adapters": gpu, "software": not any(not SOFTWARE_GPU.search(x) for x in gpu)}
 
 
 def _linux_host():
@@ -132,48 +194,73 @@ def _linux_host():
     m = re.search(r'^PRETTY_NAME="?([^"\n]*)"?', _read("/etc/os-release"), re.M)
     pretty = m.group(1) if m else "Linux"
     hw = f"{_read('/sys/class/dmi/id/sys_vendor').strip()} {_read('/sys/class/dmi/id/product_name').strip()}".strip()
-    container = os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
-    adapters = [re.sub(r"^\S+\s+[^:]+:\s*", "", line).strip()
-                for line in _run(["lspci"]).split("\n") if re.search(r"vga|3d controller|display controller", line, re.I)]
+    kernel = _platform.release()
+    virtual = (f"virtual machine ({hw})" if VIRTUAL_HW.search(hw) else
+               "virtual machine (WSL2)" if "microsoft" in kernel.lower() else None)
+    return {
+        "cpu": {"model": model, "threads": _threads()},
+        "memory": {"totalMB": _half_up(kb("MemTotal") / 1024), "freeMB": _half_up(kb("MemAvailable") / 1024)},
+        "os": f"{pretty} (kernel {kernel})",
+        "virtual": virtual,
+        "remoteSession": False,
+        "container": container_name(
+            os.path.exists("/.dockerenv"), os.path.exists("/run/.containerenv"), _read("/proc/1/cgroup"),
+            bool(os.environ.get("KUBERNETES_SERVICE_HOST")),
+            os.path.isfile("/serve.py") and os.path.isdir("/usr/local/share/clearcote/fonts")),
+        "display": display_kind(os.environ),
+    }
+
+
+def _linux_gpu():
+    adapters = lspci_adapters(_run(["lspci"], PROBE_TIMEOUT))
+    if not adapters:
+        try:
+            cards = sorted(n for n in os.listdir("/sys/class/drm") if re.fullmatch(r"card\d+", n))
+        except OSError:
+            cards = []
+        adapters = list(dict.fromkeys(drm_adapter(_read(f"/sys/class/drm/{c}/device/vendor"),
+                                                  _read(f"/sys/class/drm/{c}/device/device"))
+                                      for c in cards if _read(f"/sys/class/drm/{c}/device/vendor")))
     try:
         dri = any(n.startswith("renderD") for n in os.listdir("/dev/dri"))
     except OSError:
         dri = False
     if not adapters and dri:
         adapters = ["render node in /dev/dri"]
-    return {
-        "cpu": {"model": model, "threads": _threads()},
-        "memory": {"totalMB": _half_up(kb("MemTotal") / 1024), "freeMB": _half_up(kb("MemAvailable") / 1024)},
-        "os": f"{pretty} (kernel {_platform.release()})",
-        "virtual": "container" if container else (f"virtual machine ({hw})" if VIRTUAL_HW.search(hw) else None),
-        "remoteSession": False,
-        "gpu": {"adapters": adapters, "software": not dri or not any(not SOFTWARE_GPU.search(x) for x in adapters)},
-    }
+    return {"adapters": adapters, "software": not dri or not any(not SOFTWARE_GPU.search(x) for x in adapters)}
 
 
 def _mac_host():
     def sysctl(k):
-        return _run(["sysctl", "-n", k]).strip()
+        return _run(["sysctl", "-n", k], PROBE_TIMEOUT).strip()
 
-    adapters = [m.group(1).strip() for m in re.finditer(r"Chipset Model:\s*(.+)", _run(["system_profiler", "SPDisplaysDataType"], 30))]
     free = 0
-    vm = _run(["vm_stat"])
+    vm = _run(["vm_stat"], PROBE_TIMEOUT)
     page = re.search(r"page size of (\d+)", vm)
     for k in ("Pages free", "Pages inactive", "Pages speculative"):
         m = re.search(rf"{k}:\s+(\d+)", vm)
         free += int(m.group(1)) if m else 0
+    total = sysctl("hw.memsize")
     return {
         "cpu": {"model": sysctl("machdep.cpu.brand_string") or _platform.processor() or "unknown", "threads": _threads()},
-        "memory": {"totalMB": _half_up(int(sysctl("hw.memsize") or 0) / 2 ** 20),
+        "memory": {"totalMB": _half_up(int(total) / 2 ** 20) if total.isdigit() else 0,
                    "freeMB": _half_up(free * int(page.group(1) if page else 4096) / 2 ** 20)},
-        "os": f"macOS {_run(['sw_vers', '-productVersion']).strip() or _platform.release()}",
+        "os": f"macOS {_run(['sw_vers', '-productVersion'], PROBE_TIMEOUT).strip() or _platform.release()}",
         "virtual": "virtual machine" if sysctl("kern.hv_vmm_present") == "1" else None,
         "remoteSession": False,
-        "gpu": {"adapters": adapters, "software": not any(not SOFTWARE_GPU.search(x) for x in adapters)},
+        "container": None,
+        "display": None,
     }
 
 
-_HOST_ONCE = []  # [report]: the CPU, OS, VM and GPU, read once per process
+def _mac_gpu():
+    adapters = [m.group(1).strip() for m in
+                re.finditer(r"Chipset Model:\s*(.+)", _run(["system_profiler", "SPDisplaysDataType"], PROBE_TIMEOUT))]
+    return {"adapters": adapters, "software": not any(not SOFTWARE_GPU.search(x) for x in adapters)}
+
+
+_HOST_ONCE = []  # [report without the GPU]: the CPU, OS, VM and container, read once per process
+_GPU_ONCE = []   # [gpu]: the display adapters, read once per process (skipped by `info --quick`)
 
 
 def _free_mb():
@@ -185,20 +272,44 @@ def _free_mb():
     return _half_up(int(m.group(1)) / 1024) if m else 0
 
 
-def host_info():
-    """The machine: CPU, RAM, OS, VM or not, and whether there is a GPU Chromium can draw with. Local only.
+def _safe(fn, fallback):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 -- a probe never breaks `clearcote info`
+        return fallback
 
-    The CPU, OS, VM and GPU do not change while a process runs, and reading them spawns reg / lspci /
-    system_profiler: they are read once. Free memory changes, and is read again on every call."""
+
+def host_info(quick=False):
+    """The machine: CPU, RAM, OS, VM or not, container, display, persona variables, and whether there is a GPU
+    Chromium can draw with. Local only; no probe needs admin rights, each program it starts gets
+    ``PROBE_TIMEOUT`` seconds, and a probe that fails reports "unknown" (or nothing) instead of raising.
+
+    ``quick`` skips the GPU probe (``gpu`` is None): on Linux it runs lspci, on macOS system_profiler. The
+    CPU, cores, RAM, OS, VM hint and container need no such program (Windows reads them with reg.exe, ~50 ms).
+
+    The CPU, OS, VM and GPU do not change while a process runs: they are read once. Free memory changes,
+    and is read again on every call."""
     import copy
     first = not _HOST_ONCE
     if first:
-        _HOST_ONCE.append(_windows_host() if sys.platform == "win32" else _mac_host() if sys.platform == "darwin"
-                          else _linux_host())
+        probe = _windows_host if sys.platform == "win32" else _mac_host if sys.platform == "darwin" else _linux_host
+        _HOST_ONCE.append(_safe(probe, {
+            "cpu": {"model": "unknown", "threads": _threads()}, "memory": {"totalMB": 0, "freeMB": 0},
+            "os": "unknown", "virtual": None, "remoteSession": False, "container": None, "display": None}))
     h = copy.deepcopy(_HOST_ONCE[0])
     if not first:
-        h["memory"]["freeMB"] = _free_mb()
-    return h
+        h["memory"]["freeMB"] = _safe(_free_mb, 0)
+    if quick:
+        gpu = None
+    else:
+        if not _GPU_ONCE:
+            probe = _windows_gpu if sys.platform == "win32" else _mac_gpu if sys.platform == "darwin" else _linux_gpu
+            _GPU_ONCE.append(_safe(probe, {"adapters": [], "software": True}))
+        gpu = copy.deepcopy(_GPU_ONCE[0])
+    # Key order: the Node SDK's HostReport.
+    return {"cpu": h["cpu"], "memory": h["memory"], "os": h["os"], "virtual": h["virtual"],
+            "remoteSession": h["remoteSession"], "gpu": gpu, "container": h["container"],
+            "display": h["display"], "personaEnv": persona_env(os.environ)}
 
 
 # Every figure is rounded half-up before it is formatted: Python's format and JS toFixed round ties
@@ -219,16 +330,31 @@ def _gb(mb):
     return _tenths(mb / 1024)
 
 
+DISPLAY_LINES = {"x11": "DISPLAY is set: a headed browser can open",
+                 "wayland": "WAYLAND_DISPLAY is set: a headed browser can open",
+                 "none": "no display (headless or Xvfb needed)"}
+
+
 def host_lines(h):
-    """The Host lines of ``clearcote info`` (and the top of ``clearcote bench``)."""
+    """The Host lines of ``clearcote info`` (and the top of ``clearcote bench``). The Container, Display and
+    Persona env lines only appear when there is something to say."""
+    ram = (f"{_gb(h['memory']['totalMB'])} GB RAM ({_gb(h['memory']['freeMB'])} GB free)"
+           if h["memory"].get("totalMB") else "RAM unknown")
     lines = [
-        f"Host            {h['cpu']['model']}, {h['cpu']['threads']} threads, {_gb(h['memory']['totalMB'])} GB RAM "
-        f"({_gb(h['memory']['freeMB'])} GB free)",
-        f"                {h['os']}, {h['virtual'] or 'physical machine'}"
+        f"Host            {h['cpu']['model'] or 'unknown'}, {h['cpu']['threads']} threads, {ram}",
+        f"                {h['os'] or 'unknown'}, {h['virtual'] or 'physical machine'}"
         + (", Remote Desktop session" if h["remoteSession"] else ""),
     ]
-    g = h["gpu"]
-    if not g["adapters"]:
+    if h.get("container"):
+        lines.append(f"Container       {h['container']}")
+    if h.get("display"):
+        lines.append(f"Display         {DISPLAY_LINES.get(h['display'], h['display'])}")
+    if h.get("personaEnv"):
+        lines.append("Persona env     " + "  ".join(f"{k}={v}" for k, v in h["personaEnv"].items()))
+    g = h.get("gpu")
+    if g is None:
+        lines.append("GPU             not checked (--quick)")
+    elif not g["adapters"]:
         lines.append("GPU             none found: Chromium draws every page on the CPU")
     elif g["software"]:
         lines.append(f"GPU             {', '.join(g['adapters'])} (no 3D acceleration: Chromium draws every page on the CPU)")
@@ -522,7 +648,7 @@ def summarize_bench(raw):
             if browsers_pct >= 0.5 * rise else
             f"The CPU was full during the test, but these browsers used only {_tenths(browsers_pct)} % of it: other "
             "programs on this machine took the rest, and every browser slows down once it is full.")
-    if raw["host"]["gpu"]["software"]:
+    if (raw["host"].get("gpu") or {}).get("software"):
         advice.append("No GPU Chromium can use: every page is drawn on the CPU, so each browser costs more CPU. "
                       "Run headless and block images/media you do not need.")
     if raw["host"]["remoteSession"]:

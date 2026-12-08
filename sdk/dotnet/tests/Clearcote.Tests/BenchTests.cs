@@ -150,7 +150,8 @@ public class BenchTests
         Assert.True(h.Cpu.Threads >= 1);
         Assert.True(h.Memory.TotalMB > 0);
         Assert.False(string.IsNullOrEmpty(h.Os));
-        Assert.Equal(3, ClearcoteHost.Lines(h).Count);
+        // Host, OS, GPU; plus Container / Display (Linux) / Persona env when there is something to say.
+        Assert.InRange(ClearcoteHost.Lines(h).Count, 3, 6);
     }
 
     [Fact]
@@ -164,6 +165,87 @@ public class BenchTests
         Assert.DoesNotContain("changed by the caller", b.Gpu.Adapters);
         Assert.Equal(a.Memory.TotalMB, b.Memory.TotalMB);
         Assert.True(b.Memory.FreeMB > 0);
+    }
+
+    // ── Host facts for blocked-site reports: the same cases as tests/test_bench.py and test/bench.test.ts ──
+
+    [Fact]
+    public void HostLinesWithContainerDisplayAndPersonaEnv()
+    {
+        var h = Host(h =>
+        {
+            h.Os = "Debian GNU/Linux 12 (bookworm) (kernel 6.1.0-18-amd64)"; h.Virtual = "virtual machine (QEMU Standard PC)";
+            h.Container = "Docker (Clearcote image)"; h.Display = "none"; h.PersonaEnv = new() { ["CC_PLATFORM"] = "windows" };
+            h.Gpu = new HostGpu { Adapters = { "QEMU standard VGA [1234:1111]" }, Software = true };
+        });
+        Assert.Equal(new[]
+        {
+            "Host            AMD Ryzen 7 5700G, 16 threads, 15.8 GB RAM (4.0 GB free)",
+            "                Debian GNU/Linux 12 (bookworm) (kernel 6.1.0-18-amd64), virtual machine (QEMU Standard PC)",
+            "Container       Docker (Clearcote image)",
+            "Display         no display (headless or Xvfb needed)",
+            "Persona env     CC_PLATFORM=windows",
+            "GPU             QEMU standard VGA [1234:1111] (no 3D acceleration: Chromium draws every page on the CPU)",
+        }, ClearcoteHost.Lines(h));
+        Assert.Equal("Display         DISPLAY is set: a headed browser can open", ClearcoteHost.Lines(Host(h => h.Display = "x11"))[2]);
+        Assert.Equal("Display         WAYLAND_DISPLAY is set: a headed browser can open", ClearcoteHost.Lines(Host(h => h.Display = "wayland"))[2]);
+        Assert.Equal(new[]
+        {
+            "Host            unknown, 4 threads, RAM unknown",
+            "                unknown, physical machine",
+            "GPU             NVIDIA GeForce RTX 3070",
+        }, ClearcoteHost.Lines(Host(h => { h.Cpu = new HostCpu { Model = "unknown", Threads = 4 }; h.Memory = new HostMemory(); h.Os = "unknown"; })));
+    }
+
+    [Fact]
+    public void ParsesLspci()
+    {
+        var o = "00:00.0 Host bridge: Intel Corporation 440FX - 82441FX PMC [Natoma] (rev 02)\n"
+            + "00:02.0 VGA compatible controller: Cirrus Logic GD 5446\n"
+            + "01:00.0 3D controller: NVIDIA Corporation GA102GL [A10] (rev a1)\n"
+            + "02:00.0 Display controller: Advanced Micro Devices, Inc. [AMD/ATI] Device 1234\n";
+        Assert.Equal(new[] { "Cirrus Logic GD 5446", "NVIDIA Corporation GA102GL [A10] (rev a1)", "Advanced Micro Devices, Inc. [AMD/ATI] Device 1234" },
+            ClearcoteHost.LspciAdapters(o));
+        Assert.Empty(ClearcoteHost.LspciAdapters(""));
+        Assert.Empty(ClearcoteHost.LspciAdapters(null));
+    }
+
+    [Fact]
+    public void NamesDrmCardsByVendor()
+    {
+        Assert.Equal("NVIDIA [10de:2484]", ClearcoteHost.DrmAdapter("0x10de\n", "0x2484\n"));
+        Assert.Equal("virtio GPU [1af4:1050]", ClearcoteHost.DrmAdapter("0x1af4", "0x1050"));
+        Assert.Equal("PCI vendor [abcd:?]", ClearcoteHost.DrmAdapter("0xabcd", ""));
+    }
+
+    [Fact]
+    public void NamesTheContainer()
+    {
+        Assert.Null(ClearcoteHost.ContainerName());
+        Assert.Equal("Docker", ClearcoteHost.ContainerName(dockerenv: true));
+        Assert.Equal("Podman", ClearcoteHost.ContainerName(containerenv: true));
+        Assert.Equal("Kubernetes", ClearcoteHost.ContainerName(cgroup: "0::/kubepods/besteffort/pod1/abc"));
+        Assert.Equal("Kubernetes", ClearcoteHost.ContainerName(kubernetes: true));
+        Assert.Equal("Docker", ClearcoteHost.ContainerName(cgroup: "12:pids:/docker/0123abcd"));
+        Assert.Equal("LXC", ClearcoteHost.ContainerName(cgroup: "0::/lxc/web01"));
+        Assert.Null(ClearcoteHost.ContainerName(cgroup: "0::/init.scope"));
+        Assert.Equal("Docker (Clearcote image)", ClearcoteHost.ContainerName(dockerenv: true, clearcoteImage: true));
+        Assert.Equal("Docker (Clearcote image)", ClearcoteHost.ContainerName(clearcoteImage: true));
+    }
+
+    [Fact]
+    public void ReportsOnlyTheDisplayAndPersonaVariablesItNames()
+    {
+        Assert.Equal("x11", ClearcoteHost.DisplayKind(new Dictionary<string, string?> { ["DISPLAY"] = ":99" }));
+        Assert.Equal("wayland", ClearcoteHost.DisplayKind(new Dictionary<string, string?> { ["WAYLAND_DISPLAY"] = "wayland-0" }));
+        Assert.Equal("none", ClearcoteHost.DisplayKind(new Dictionary<string, string?> { ["DISPLAY"] = "" }));
+        var env = new Dictionary<string, string?>
+        {
+            ["CC_PLATFORM"] = "windows", ["CC_HEADLESS"] = "1", ["CC_PROXY"] = "http://u:secret@gw:1",
+            ["CLEARCOTE_LICENSE_KEY"] = "cc_lic_secret", ["HOSTNAME"] = "box", ["CC_PLATFORM_VERSION"] = " ",
+        };
+        Assert.Equal(new Dictionary<string, string> { ["CC_PLATFORM"] = "windows", ["CC_HEADLESS"] = "1" }, ClearcoteHost.PersonaEnv(env));
+        Assert.Equal(new string('x', 40), ClearcoteHost.PersonaEnv(new Dictionary<string, string?> { ["CC_PLATFORM"] = new string('x', 99) })["CC_PLATFORM"]);
     }
 
     [Fact]

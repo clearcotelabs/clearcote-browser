@@ -39,6 +39,13 @@ public sealed class HostReport
     public bool RemoteSession { get; set; }
     /// The display adapters the OS reports; Software when none of them can draw 3D.
     public HostGpu Gpu { get; set; } = new();
+    /// "Docker", "Podman", "Kubernetes", "Docker (Clearcote image)", ...; null outside a container.
+    public string? Container { get; set; }
+    /// Linux: "x11" / "wayland" when a display is set (a headed browser can open), "none" otherwise; null elsewhere.
+    public string? Display { get; set; }
+    /// The persona variables of the Docker image that are set (ClearcoteHost.PersonaEnvNames only, never the
+    /// rest of the environment).
+    public Dictionary<string, string> PersonaEnv { get; set; } = new();
 }
 
 public static class ClearcoteHost
@@ -53,6 +60,65 @@ public static class ClearcoteHost
         RegexOptions.IgnoreCase);
 
     internal const string WindowsDisplayClass = @"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
+    /// Every host probe that starts a program gives up after this many milliseconds and reports what it has.
+    public const int ProbeTimeoutMs = 3000;
+
+    // PCI vendor ids for the /sys/class/drm fallback (no lspci, as in slim containers).
+    private static readonly Dictionary<string, string> PciVendors = new()
+    {
+        ["10de"] = "NVIDIA", ["1002"] = "AMD", ["8086"] = "Intel", ["1af4"] = "virtio GPU", ["1234"] = "QEMU standard VGA",
+        ["15ad"] = "VMware SVGA", ["80ee"] = "VirtualBox Graphics", ["1a03"] = "ASPEED", ["102b"] = "Matrox",
+        ["1414"] = "Microsoft Hyper-V video", ["1013"] = "Cirrus Logic", ["1b36"] = "QEMU qxl",
+    };
+
+    /// The persona variables the Docker image reads (docker/serve.py) that matter for a block report.
+    public static readonly string[] PersonaEnvNames = { "CC_PLATFORM", "CC_PLATFORM_VERSION", "CC_HEADLESS" };
+
+    /// The display adapters in `lspci` output: its VGA, 3D and display controller lines, without the slot.
+    public static List<string> LspciAdapters(string? text)
+        => (text ?? "").Split('\n').Where(l => Regex.IsMatch(l, "vga|3d controller|display controller", RegexOptions.IgnoreCase))
+            .Select(l => Regex.Replace(l.TrimEnd('\r'), @"^\S+\s+[^:]+:\s*", "").Trim()).ToList();
+
+    /// A /sys/class/drm card's PCI ids ("0x10de", "0x2484") as "NVIDIA [10de:2484]".
+    public static string DrmAdapter(string? vendor, string? device)
+    {
+        var v = (vendor ?? "").Trim().ToLowerInvariant().Replace("0x", "");
+        var d = (device ?? "").Trim().ToLowerInvariant().Replace("0x", "");
+        return $"{PciVendors.GetValueOrDefault(v, "PCI vendor")} [{(v.Length > 0 ? v : "?")}:{(d.Length > 0 ? d : "?")}]";
+    }
+
+    /// "Docker", "Podman", "Kubernetes", ... from the markers a container leaves, with " (Clearcote image)" in
+    /// the Clearcote Docker image; null outside a container.
+    public static string? ContainerName(bool dockerenv = false, bool containerenv = false, string? cgroup = null,
+        bool kubernetes = false, bool clearcoteImage = false)
+    {
+        var cg = (cgroup ?? "").ToLowerInvariant();
+        string? name = dockerenv ? "Docker" : containerenv || cg.Contains("libpod") ? "Podman"
+            : kubernetes || cg.Contains("kubepods") ? "Kubernetes" : cg.Contains("docker") ? "Docker"
+            : cg.Contains("lxc") ? "LXC" : cg.Contains("containerd") ? "containerd" : null;
+        return clearcoteImage ? $"{name ?? "Docker"} (Clearcote image)" : name;
+    }
+
+    /// Linux: "x11" or "wayland" when a display is set (a headed browser can open), else "none".
+    public static string DisplayKind(IReadOnlyDictionary<string, string?> env)
+        => !string.IsNullOrEmpty(env.GetValueOrDefault("DISPLAY")) ? "x11"
+            : !string.IsNullOrEmpty(env.GetValueOrDefault("WAYLAND_DISPLAY")) ? "wayland" : "none";
+
+    /// The persona variables that are set (PersonaEnvNames only), values cut to 40 characters.
+    public static Dictionary<string, string> PersonaEnv(IReadOnlyDictionary<string, string?> env)
+    {
+        var o = new Dictionary<string, string>();
+        foreach (var k in PersonaEnvNames)
+        {
+            var v = (env.GetValueOrDefault(k) ?? "").Trim();
+            if (v.Length > 0) o[k] = v.Length > 40 ? v[..40] : v;
+        }
+        return o;
+    }
+
+    private static Dictionary<string, string?> Env(params string[] names)
+        => names.ToDictionary(n => n, n => Environment.GetEnvironmentVariable(n));
 
     internal static string Run(string file, IEnumerable<string> args, int timeoutMs = 15000)
     {
@@ -74,7 +140,7 @@ public static class ClearcoteHost
     /// `reg query` values as (name, data). The registry, not WMI: PowerShell's Get-CimInstance takes
     /// 1-2 s to start, reg.exe answers in ~50 ms.
     private static List<(string Name, string Value)> RegValues(string key, params string[] args)
-        => Run("reg", new[] { "query", key }.Concat(args)).Split('\n')
+        => Run("reg", new[] { "query", key }.Concat(args), ProbeTimeoutMs).Split('\n')
             .Select(l => Regex.Match(l.TrimEnd('\r'), @"^\s+(\S+)\s+REG_\w+\s+(.*)$"))
             .Where(m => m.Success).Select(m => (m.Groups[1].Value, m.Groups[2].Value.Trim())).ToList();
 
@@ -108,7 +174,6 @@ public static class ClearcoteHost
         var nt = Dict(RegValues(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion"));
         var bios = Dict(RegValues(@"HKLM\HARDWARE\DESCRIPTION\System\BIOS"));
         var cpu = Dict(RegValues(@"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0"));
-        var gpu = RegValues(WindowsDisplayClass, "/s", "/v", "DriverDesc").Select(x => x.Value).Where(v => v.Length > 0).Distinct().ToList();
         var hw = $"{bios.GetValueOrDefault("SystemManufacturer", "")} {bios.GetValueOrDefault("SystemProductName", "")}".Trim();
         // GlobalMemoryStatusEx's total and available physical memory (what Node's os.totalmem/freemem report).
         var m = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
@@ -117,12 +182,22 @@ public static class ClearcoteHost
         {
             Cpu = { Model = (cpu.GetValueOrDefault("ProcessorNameString") ?? "unknown").Trim(), Threads = Environment.ProcessorCount },
             Memory = { TotalMB = HalfUp(m.TotalPhys / 1048576.0), FreeMB = HalfUp(m.AvailPhys / 1048576.0) },
-            Os = WindowsName(nt.GetValueOrDefault("ProductName", ""), Dword(nt.GetValueOrDefault("CurrentMajorVersionNumber")),
-                Dword(nt.GetValueOrDefault("CurrentMinorVersionNumber")), nt.GetValueOrDefault("CurrentBuild", "")),
+            // reg.exe timed out (a machine under heavy load): the version the runtime knows, without the edition.
+            Os = nt.Count > 0
+                ? WindowsName(nt.GetValueOrDefault("ProductName", ""), Dword(nt.GetValueOrDefault("CurrentMajorVersionNumber")),
+                    Dword(nt.GetValueOrDefault("CurrentMinorVersionNumber")), nt.GetValueOrDefault("CurrentBuild", ""))
+                : WindowsName("", Environment.OSVersion.Version.Major.ToString(CultureInfo.InvariantCulture),
+                    Environment.OSVersion.Version.Minor.ToString(CultureInfo.InvariantCulture),
+                    Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture)),
             Virtual = VirtualHw.IsMatch(hw) ? $"virtual machine ({hw})" : null,
             RemoteSession = (Environment.GetEnvironmentVariable("SESSIONNAME") ?? "").StartsWith("rdp-", StringComparison.OrdinalIgnoreCase),
-            Gpu = { Adapters = gpu, Software = !gpu.Any(g => !SoftwareGpu.IsMatch(g)) },
         };
+    }
+
+    private static HostGpu WindowsGpu()
+    {
+        var gpu = RegValues(WindowsDisplayClass, "/s", "/v", "DriverDesc").Select(x => x.Value).Where(v => v.Length > 0).Distinct().ToList();
+        return new HostGpu { Adapters = gpu, Software = !gpu.Any(g => !SoftwareGpu.IsMatch(g)) };
     }
 
     private static HostReport Linux()
@@ -132,31 +207,45 @@ public static class ClearcoteHost
         var model = Regex.Match(Read("/proc/cpuinfo"), @"^model name\s*:\s*(.+)$", RegexOptions.Multiline);
         var pretty = Regex.Match(Read("/etc/os-release"), "^PRETTY_NAME=\"?([^\"\\n]*)\"?", RegexOptions.Multiline);
         var hw = $"{Read("/sys/class/dmi/id/sys_vendor").Trim()} {Read("/sys/class/dmi/id/product_name").Trim()}".Trim();
-        var container = File.Exists("/.dockerenv") || File.Exists("/run/.containerenv");
-        var adapters = Run("lspci", Array.Empty<string>()).Split('\n')
-            .Where(l => Regex.IsMatch(l, "vga|3d controller|display controller", RegexOptions.IgnoreCase))
-            .Select(l => Regex.Replace(l, @"^\S+\s+[^:]+:\s*", "").Trim()).ToList();
-        bool dri;
-        try { dri = Directory.Exists("/dev/dri") && Directory.GetFileSystemEntries("/dev/dri").Any(n => Path.GetFileName(n).StartsWith("renderD")); }
-        catch { dri = false; }
-        if (adapters.Count == 0 && dri) adapters.Add("render node in /dev/dri");
+        var kernel = Read("/proc/sys/kernel/osrelease").Trim();
         return new HostReport
         {
             Cpu = { Model = model.Success ? model.Groups[1].Value.Trim() : "unknown", Threads = Environment.ProcessorCount },
             Memory = { TotalMB = HalfUp(Kb("MemTotal") / 1024.0), FreeMB = HalfUp(Kb("MemAvailable") / 1024.0) },
-            Os = $"{(pretty.Success ? pretty.Groups[1].Value : "Linux")} (kernel {Read("/proc/sys/kernel/osrelease").Trim()})",
-            Virtual = container ? "container" : VirtualHw.IsMatch(hw) ? $"virtual machine ({hw})" : null,
-            Gpu = { Adapters = adapters, Software = !dri || !adapters.Any(g => !SoftwareGpu.IsMatch(g)) },
+            Os = $"{(pretty.Success ? pretty.Groups[1].Value : "Linux")} (kernel {kernel})",
+            Virtual = VirtualHw.IsMatch(hw) ? $"virtual machine ({hw})"
+                : kernel.Contains("microsoft", StringComparison.OrdinalIgnoreCase) ? "virtual machine (WSL2)" : null,
+            Container = ContainerName(File.Exists("/.dockerenv"), File.Exists("/run/.containerenv"), Read("/proc/1/cgroup"),
+                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST")),
+                File.Exists("/serve.py") && Directory.Exists("/usr/local/share/clearcote/fonts")),
+            Display = DisplayKind(Env("DISPLAY", "WAYLAND_DISPLAY")),
         };
+    }
+
+    private static string[] ListDir(string p)
+    {
+        try { return Directory.GetFileSystemEntries(p).Select(n => Path.GetFileName(n)).ToArray(); }
+        catch { return Array.Empty<string>(); }
+    }
+
+    private static HostGpu LinuxGpu()
+    {
+        var adapters = LspciAdapters(Run("lspci", Array.Empty<string>(), ProbeTimeoutMs));
+        if (adapters.Count == 0)
+            adapters = ListDir("/sys/class/drm").Where(n => Regex.IsMatch(n, @"^card\d+$")).OrderBy(n => n, StringComparer.Ordinal)
+                .Where(c => Read($"/sys/class/drm/{c}/device/vendor").Length > 0)
+                .Select(c => DrmAdapter(Read($"/sys/class/drm/{c}/device/vendor"), Read($"/sys/class/drm/{c}/device/device")))
+                .Distinct().ToList();
+        var dri = ListDir("/dev/dri").Any(n => n.StartsWith("renderD", StringComparison.Ordinal));
+        if (adapters.Count == 0 && dri) adapters.Add("render node in /dev/dri");
+        return new HostGpu { Adapters = adapters, Software = !dri || !adapters.Any(g => !SoftwareGpu.IsMatch(g)) };
     }
 
     private static HostReport Mac()
     {
-        string Sysctl(string k) => Run("sysctl", new[] { "-n", k }).Trim();
-        var adapters = Regex.Matches(Run("system_profiler", new[] { "SPDisplaysDataType" }, 30000), @"Chipset Model:\s*(.+)")
-            .Select(m => m.Groups[1].Value.Trim()).ToList();
+        string Sysctl(string k) => Run("sysctl", new[] { "-n", k }, ProbeTimeoutMs).Trim();
         // Inactive and speculative pages are free for the taking too, not only "Pages free".
-        var vm = Run("vm_stat", Array.Empty<string>());
+        var vm = Run("vm_stat", Array.Empty<string>(), ProbeTimeoutMs);
         var page = Regex.Match(vm, @"page size of (\d+)");
         long free = 0;
         foreach (var k in new[] { "Pages free", "Pages inactive", "Pages speculative" })
@@ -165,30 +254,53 @@ public static class ClearcoteHost
             if (m.Success) free += long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
         }
         long.TryParse(Sysctl("hw.memsize"), out var total);
-        var ver = Run("sw_vers", new[] { "-productVersion" }).Trim();
+        var ver = Run("sw_vers", new[] { "-productVersion" }, ProbeTimeoutMs).Trim();
         return new HostReport
         {
             Cpu = { Model = Sysctl("machdep.cpu.brand_string") is { Length: > 0 } b ? b : "unknown", Threads = Environment.ProcessorCount },
             Memory = { TotalMB = HalfUp(total / 1048576.0), FreeMB = HalfUp(free * (page.Success ? long.Parse(page.Groups[1].Value) : 4096) / 1048576.0) },
             Os = $"macOS {(ver.Length > 0 ? ver : Environment.OSVersion.Version.ToString())}",
             Virtual = Sysctl("kern.hv_vmm_present") == "1" ? "virtual machine" : null,
-            Gpu = { Adapters = adapters, Software = !adapters.Any(g => !SoftwareGpu.IsMatch(g)) },
         };
     }
 
-    /// The machine: CPU, RAM, OS, VM or not, and whether there is a GPU Chromium can draw with. Local only.
+    private static HostGpu MacGpu()
+    {
+        var adapters = Regex.Matches(Run("system_profiler", new[] { "SPDisplaysDataType" }, ProbeTimeoutMs), @"Chipset Model:\s*(.+)")
+            .Select(m => m.Groups[1].Value.Trim()).ToList();
+        return new HostGpu { Adapters = adapters, Software = !adapters.Any(g => !SoftwareGpu.IsMatch(g)) };
+    }
+
+    private static T Safe<T>(Func<T> probe, Func<T> fallback)
+    {
+        try { return probe(); } catch { return fallback(); } // a probe never breaks the host report
+    }
+
+    /// The machine: CPU, RAM, OS, VM or not, container, display, persona variables, and whether there is a GPU
+    /// Chromium can draw with. Local only; no probe needs admin rights, each program it starts gets
+    /// ProbeTimeoutMs, and a probe that fails reports "unknown" (or nothing) instead of throwing.
     public static HostReport Info()
     {
         // The CPU, OS, VM and GPU do not change while a process runs, and reading them spawns reg / lspci /
         // system_profiler: read them once. Free memory changes, and is read again on every call.
         var first = _once is null;
-        var h = _once ??= OperatingSystem.IsWindows() ? Windows() : OperatingSystem.IsMacOS() ? Mac() : Linux();
+        var h = _once ??= Safe(
+            () =>
+            {
+                var r = OperatingSystem.IsWindows() ? Windows() : OperatingSystem.IsMacOS() ? Mac() : Linux();
+                r.Gpu = Safe(() => OperatingSystem.IsWindows() ? WindowsGpu() : OperatingSystem.IsMacOS() ? MacGpu() : LinuxGpu(),
+                    () => new HostGpu { Software = true });
+                return r;
+            },
+            () => new HostReport { Cpu = { Threads = Math.Max(1, Environment.ProcessorCount) }, Os = "unknown", Gpu = { Software = true } });
         return new HostReport
         {
             Cpu = { Model = h.Cpu.Model, Threads = h.Cpu.Threads },
-            Memory = { TotalMB = h.Memory.TotalMB, FreeMB = first ? h.Memory.FreeMB : FreeMB() },
+            Memory = { TotalMB = h.Memory.TotalMB, FreeMB = first ? h.Memory.FreeMB : Safe(FreeMB, () => 0) },
             Os = h.Os, Virtual = h.Virtual, RemoteSession = h.RemoteSession,
             Gpu = { Adapters = new List<string>(h.Gpu.Adapters), Software = h.Gpu.Software },
+            Container = h.Container, Display = h.Display,
+            PersonaEnv = PersonaEnv(Env(PersonaEnvNames)),
         };
     }
 
@@ -211,14 +323,26 @@ public static class ClearcoteHost
     internal static string Tenths(double x) => (Math.Floor(x * 10 + 0.5) / 10).ToString("0.0", CultureInfo.InvariantCulture);
     private static string Gb(int mb) => Tenths(mb / 1024.0);
 
-    /// The Host lines (the same text the Node and Python `clearcote info` print).
+    private static readonly Dictionary<string, string> DisplayLines = new()
+    {
+        ["x11"] = "DISPLAY is set: a headed browser can open",
+        ["wayland"] = "WAYLAND_DISPLAY is set: a headed browser can open",
+        ["none"] = "no display (headless or Xvfb needed)",
+    };
+
+    /// The Host lines (the same text the Node and Python `clearcote info` print). The Container, Display and
+    /// Persona env lines only appear when there is something to say.
     public static List<string> Lines(HostReport h)
     {
+        var ram = h.Memory.TotalMB > 0 ? $"{Gb(h.Memory.TotalMB)} GB RAM ({Gb(h.Memory.FreeMB)} GB free)" : "RAM unknown";
         var lines = new List<string>
         {
-            $"Host            {h.Cpu.Model}, {h.Cpu.Threads} threads, {Gb(h.Memory.TotalMB)} GB RAM ({Gb(h.Memory.FreeMB)} GB free)",
-            $"                {h.Os}, {h.Virtual ?? "physical machine"}{(h.RemoteSession ? ", Remote Desktop session" : "")}",
+            $"Host            {(string.IsNullOrEmpty(h.Cpu.Model) ? "unknown" : h.Cpu.Model)}, {h.Cpu.Threads} threads, {ram}",
+            $"                {(string.IsNullOrEmpty(h.Os) ? "unknown" : h.Os)}, {(string.IsNullOrEmpty(h.Virtual) ? "physical machine" : h.Virtual)}{(h.RemoteSession ? ", Remote Desktop session" : "")}",
         };
+        if (!string.IsNullOrEmpty(h.Container)) lines.Add($"Container       {h.Container}");
+        if (!string.IsNullOrEmpty(h.Display)) lines.Add($"Display         {DisplayLines.GetValueOrDefault(h.Display, h.Display)}");
+        if (h.PersonaEnv is { Count: > 0 }) lines.Add("Persona env     " + string.Join("  ", h.PersonaEnv.Select(kv => $"{kv.Key}={kv.Value}")));
         if (h.Gpu.Adapters.Count == 0) lines.Add("GPU             none found: Chromium draws every page on the CPU");
         else if (h.Gpu.Software) lines.Add($"GPU             {string.Join(", ", h.Gpu.Adapters)} (no 3D acceleration: Chromium draws every page on the CPU)");
         else lines.Add($"GPU             {string.Join(", ", h.Gpu.Adapters)}");

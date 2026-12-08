@@ -1,11 +1,11 @@
 // `clearcote bench` and the Host section of `clearcote info`: the summary and the printed lines are a
 // contract shared with the Python SDK (tests/test_bench.py reads the same fixture and expected lines).
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  benchLines, browserTree, hostInfo, hostLines, proxyLabel, ramSafeCount, summarizeBench, windowsName,
-  type BenchRaw, type HostReport, type Proc,
+  benchLines, browserTree, containerName, displayKind, drmAdapter, hostInfo, hostLines, hostProbes, lspciAdapters,
+  personaEnv, proxyLabel, ramSafeCount, summarizeBench, windowsName, type BenchRaw, type HostReport, type Proc,
 } from "../src/bench.js";
 import { USAGE, commandUsage } from "../src/cli-commands.js";
 
@@ -89,11 +89,11 @@ describe("clearcote info: Host", () => {
 
   it("reads the machine once per process and hands out copies", () => {
     const a = hostInfo();
-    a.gpu.adapters.push("changed by the caller");
+    a.gpu!.adapters.push("changed by the caller");
     a.cpu.model = "changed";
     const b = hostInfo();
     expect(b.cpu.model).not.toBe("changed");
-    expect(b.gpu.adapters).not.toContain("changed by the caller");
+    expect(b.gpu!.adapters).not.toContain("changed by the caller");
     expect(b.memory.totalMB).toBe(a.memory.totalMB);
     expect(b.memory.freeMB).toBeGreaterThan(0);
   });
@@ -109,5 +109,115 @@ describe("clearcote info: Host", () => {
     for (const s of ["clearcote bench", "BENCH FLAGS", "--concurrency", "--duration"]) expect(USAGE).toContain(s);
     expect(commandUsage("bench")).toContain("--force");
     expect(commandUsage("bench")).toContain("seats");
+  });
+});
+
+// ── Host facts for blocked-site reports (container, display, persona variables, GPU probe fallbacks) ──
+// The same cases as tests/test_bench.py: both SDKs print the same lines.
+describe("clearcote info: Host facts", () => {
+  const saved = { host: hostProbes.host, gpu: hostProbes.gpu, freeMB: hostProbes.freeMB };
+  afterEach(() => {
+    Object.assign(hostProbes, saved);
+    hostProbes.reset();
+    delete process.env.CC_PLATFORM;
+  });
+
+  it("prints container, display and persona variables", () => {
+    const h = host({
+      os: "Debian GNU/Linux 12 (bookworm) (kernel 6.1.0-18-amd64)", virtual: "virtual machine (QEMU Standard PC)",
+      container: "Docker (Clearcote image)", display: "none", personaEnv: { CC_PLATFORM: "windows" },
+      gpu: { adapters: ["QEMU standard VGA [1234:1111]"], software: true },
+    });
+    expect(hostLines(h)).toEqual([
+      "Host            AMD Ryzen 7 5700G, 16 threads, 15.8 GB RAM (4.0 GB free)",
+      "                Debian GNU/Linux 12 (bookworm) (kernel 6.1.0-18-amd64), virtual machine (QEMU Standard PC)",
+      "Container       Docker (Clearcote image)",
+      "Display         no display (headless or Xvfb needed)",
+      "Persona env     CC_PLATFORM=windows",
+      "GPU             QEMU standard VGA [1234:1111] (no 3D acceleration: Chromium draws every page on the CPU)",
+    ]);
+    expect(hostLines(host({ display: "x11" }))[2]).toBe("Display         DISPLAY is set: a headed browser can open");
+    expect(hostLines(host({ display: "wayland" }))[2]).toBe("Display         WAYLAND_DISPLAY is set: a headed browser can open");
+  });
+
+  it("prints --quick and unknown facts", () => {
+    expect(hostLines(host({ gpu: null, cpu: { model: "unknown", threads: 4 }, memory: { totalMB: 0, freeMB: 0 }, os: "unknown",
+      container: null, display: null, personaEnv: {} }))).toEqual([
+      "Host            unknown, 4 threads, RAM unknown",
+      "                unknown, physical machine",
+      "GPU             not checked (--quick)",
+    ]);
+  });
+
+  it("parses lspci", () => {
+    const out = "00:00.0 Host bridge: Intel Corporation 440FX - 82441FX PMC [Natoma] (rev 02)\n"
+      + "00:02.0 VGA compatible controller: Cirrus Logic GD 5446\n"
+      + "01:00.0 3D controller: NVIDIA Corporation GA102GL [A10] (rev a1)\n"
+      + "02:00.0 Display controller: Advanced Micro Devices, Inc. [AMD/ATI] Device 1234\n";
+    expect(lspciAdapters(out)).toEqual(["Cirrus Logic GD 5446", "NVIDIA Corporation GA102GL [A10] (rev a1)",
+      "Advanced Micro Devices, Inc. [AMD/ATI] Device 1234"]);
+    expect(lspciAdapters("")).toEqual([]);
+    expect(lspciAdapters(undefined)).toEqual([]);
+  });
+
+  it("names /sys/class/drm cards by vendor", () => {
+    expect(drmAdapter("0x10de\n", "0x2484\n")).toBe("NVIDIA [10de:2484]");
+    expect(drmAdapter("0x1af4", "0x1050")).toBe("virtio GPU [1af4:1050]");
+    expect(drmAdapter("0xabcd", "")).toBe("PCI vendor [abcd:?]");
+  });
+
+  it("names the container", () => {
+    expect(containerName()).toBeNull();
+    expect(containerName({ dockerenv: true })).toBe("Docker");
+    expect(containerName({ containerenv: true })).toBe("Podman");
+    expect(containerName({ cgroup: "0::/kubepods/besteffort/pod1/abc" })).toBe("Kubernetes");
+    expect(containerName({ kubernetes: true })).toBe("Kubernetes");
+    expect(containerName({ cgroup: "12:pids:/docker/0123abcd" })).toBe("Docker");
+    expect(containerName({ cgroup: "0::/lxc/web01" })).toBe("LXC");
+    expect(containerName({ cgroup: "0::/init.scope" })).toBeNull();
+    expect(containerName({ dockerenv: true, clearcoteImage: true })).toBe("Docker (Clearcote image)");
+    expect(containerName({ clearcoteImage: true })).toBe("Docker (Clearcote image)");
+  });
+
+  it("reports only the display and the persona variables it names", () => {
+    expect(displayKind({ DISPLAY: ":99" })).toBe("x11");
+    expect(displayKind({ WAYLAND_DISPLAY: "wayland-0" })).toBe("wayland");
+    expect(displayKind({ DISPLAY: "" })).toBe("none");
+    expect(personaEnv({ CC_PLATFORM: "windows", CC_HEADLESS: "1", CC_PROXY: "http://u:secret@gw:1",
+      CLEARCOTE_LICENSE_KEY: "cc_lic_secret", HOSTNAME: "box", CC_PLATFORM_VERSION: " " }))
+      .toEqual({ CC_PLATFORM: "windows", CC_HEADLESS: "1" });
+    expect(personaEnv({ CC_PLATFORM: "x".repeat(99) }).CC_PLATFORM).toBe("x".repeat(40));
+  });
+
+  it("has the Python SDK's keys, and --quick skips the GPU probe", () => {
+    expect(Object.keys(hostInfo(true))).toEqual(["cpu", "memory", "os", "virtual", "remoteSession", "gpu", "container", "display", "personaEnv"]);
+    expect(hostInfo(true).gpu).toBeNull();
+    process.env.CC_PLATFORM = "macos";
+    expect(hostInfo(true).personaEnv).toEqual({ CC_PLATFORM: "macos" });
+    let calls = 0;
+    hostProbes.reset();
+    hostProbes.gpu = () => { calls++; return { adapters: ["X"], software: false }; };
+    hostInfo(true);
+    expect(calls).toBe(0);
+    expect(hostInfo().gpu).toEqual({ adapters: ["X"], software: false });
+    expect(hostInfo().gpu).toEqual({ adapters: ["X"], software: false });
+    expect(calls).toBe(1);
+  });
+
+  it("reports unknown when a probe fails instead of throwing", () => {
+    const boom = () => { throw new Error("no access"); };
+    hostProbes.reset();
+    hostProbes.host = boom;
+    hostProbes.gpu = boom;
+    hostProbes.freeMB = boom;
+    const h = hostInfo();
+    expect([h.cpu.model, h.os, h.memory.totalMB]).toEqual(["unknown", "unknown", 0]);
+    expect(h.gpu).toEqual({ adapters: [], software: true });
+    expect(hostLines(h)[0]).toMatch(/RAM unknown$/);
+    expect(hostInfo().memory.freeMB).toBe(0);
+  });
+
+  it("documents what --quick skips", () => {
+    expect(commandUsage("info")).toContain("GPU probe");
   });
 });

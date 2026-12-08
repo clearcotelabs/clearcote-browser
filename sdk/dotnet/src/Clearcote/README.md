@@ -450,8 +450,10 @@ Windows: when a cached build cannot start from the cache (`spawn UNKNOWN`, "the 
 ```csharp
 var report = await ClearcoteBench.RunAsync(new BenchOptions { Concurrency = 5, Url = "https://example.com", Proxy = "http://user:pass@host:8080" });
 foreach (var line in report.Lines()) Console.WriteLine(line);   // or report.ToJson()
-foreach (var line in ClearcoteHost.Lines(ClearcoteHost.Info())) Console.WriteLine(line);   // CPU, RAM, OS, VM, GPU only
+foreach (var line in ClearcoteHost.Lines(ClearcoteHost.Info())) Console.WriteLine(line);   // the machine only
 ```
+
+`ClearcoteHost.Info()` is the Host section of `clearcote info` (this SDK has no CLI): CPU model, cores, RAM, OS and version, the GPUs and whether Chromium can draw with one, a virtual-machine hint, the container it runs in (`Container`), on Linux whether a display is set for a headed browser (`Display`), and the Docker image's `CC_PLATFORM` / `CC_PLATFORM_VERSION` / `CC_HEADLESS` if set (`PersonaEnv`). Every probe gives up after 3 s and reports `unknown` instead of throwing, needs no admin rights, and reads nothing secret (no host or user names, no other environment variables).
 
 It runs fewer browsers than asked when free RAM looks too small (`Force = true` runs them all). Each browser holds a licence seat while it runs. Paste the lines into a support request; proxy credentials are never printed.
 

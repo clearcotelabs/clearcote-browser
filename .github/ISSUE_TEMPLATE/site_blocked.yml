@@ -1,0 +1,171 @@
+name: Site blocks Clearcote
+description: Report a site that blocks, challenges or loops Clearcote.
+title: "[Blocked]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when a site blocks Clearcote: an access-denied page, a captcha that never passes, an endless challenge, or a page that never loads.
+
+        Read [Report a blocked site](https://www.clearcotelabs.com/docs/report-blocked-site) first: it lists the usual causes and what to try before filing.
+
+        Remove licence keys, proxy passwords and personal data (names, emails, account names, cookies) from everything you paste. `clearcote info` masks the licence key and never prints proxy credentials, but check what you paste anyway.
+
+  - type: textarea
+    id: site
+    attributes:
+      label: Site and page that blocks
+      description: The site's URL, and which page or step blocks (the home page, a search, a login, checkout, after a click).
+      placeholder: |
+        https://www.example.com/products/123
+        The product page shows "Access Denied"; the home page loads fine.
+    validations:
+      required: true
+
+  - type: textarea
+    id: info
+    attributes:
+      label: Output of `clearcote info --proxy "<proxy>"`
+      description: |
+        Run it on the machine that gets blocked, with the proxy you use there, and paste the whole output. It gives us the SDK, browser build, machine (CPU, RAM, GPU, OS, VM or container, display) and the proxy's exit IP and country.
+        Python: `clearcote info --proxy "http://user:pass@host:port"` · Node: `npx clearcote info --proxy "..."` · Docker: `docker exec <container> clearcote info --proxy "..."`. The .NET SDK has no CLI: install the Python or Node SDK on the same machine and run it there.
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you run Clearcote
+      options:
+        - SDK Python
+        - SDK Node.js
+        - SDK .NET
+        - Docker image
+        - Profile Manager
+        - Clearcote cloud
+    validations:
+      required: true
+
+  - type: textarea
+    id: launch-options
+    attributes:
+      label: Launch options you pass
+      description: The launch call or the options you set (fingerprint seed, platform, headless, geoip, locale, timezone, humanize, extra args). Remove passwords and keys.
+      placeholder: |
+        launch(fingerprint="user-7423", platform="windows", headless=False, geoip=True,
+               proxy={"server": "http://host:8080", "username": "USER", "password": "REMOVED"})
+      render: text
+    validations:
+      required: false
+
+  - type: dropdown
+    id: machine-kind
+    attributes:
+      label: Where it runs
+      options:
+        - Home or office PC
+        - Server or VPS
+        - Cloud VM (AWS, GCP, Azure, ...)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and region
+      description: For a server, VPS or cloud VM, the hosting provider and region. Leave empty for a home PC.
+      placeholder: "e.g. Hetzner, Falkenstein / DigitalOcean, AMS3"
+    validations:
+      required: false
+
+  - type: input
+    id: browsers-per-machine
+    attributes:
+      label: Browsers at once on that machine
+      description: How many Clearcote browsers run at the same time on that machine (CPU, RAM and GPU come from `clearcote info`).
+      placeholder: "e.g. 1 / 8 / 40"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: proxy-type
+    attributes:
+      label: Proxy type
+      options:
+        - Residential
+        - Datacenter
+        - Mobile
+        - None
+    validations:
+      required: true
+
+  - type: dropdown
+    id: proxy-rotation
+    attributes:
+      label: Proxy rotation
+      options:
+        - Rotating (new IP per request or connection)
+        - Sticky (same IP for a session)
+        - Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: success-rate
+    attributes:
+      label: Success rate
+      description: How many runs get through, out of how many.
+      placeholder: "e.g. 3 of 10"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: block-when
+    attributes:
+      label: Where the block appears
+      options:
+        - On the first page
+        - After some pages
+        - At random
+    validations:
+      required: true
+
+  - type: textarea
+    id: block-page
+    attributes:
+      label: Block page text or reference
+      description: E.g. a reference number ("Reference #…"), a ray ID or request ID, or the block page text. The HTTP status code and a screenshot help too.
+      placeholder: |
+        Access Denied. You don't have permission to access ... Reference #18.6f2d1402.1733660000.2a3b4c5
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: seed-failed
+    attributes:
+      label: A seed that failed
+      description: A `fingerprint` seed that got blocked, so we can run the same persona.
+      placeholder: "e.g. user-7423"
+    validations:
+      required: false
+
+  - type: input
+    id: seed-passed
+    attributes:
+      label: A seed that passed
+      description: A seed that got through on the same site, if you have one.
+      placeholder: "e.g. user-1180"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed licence keys, proxy passwords and personal data from this report.
+          required: true

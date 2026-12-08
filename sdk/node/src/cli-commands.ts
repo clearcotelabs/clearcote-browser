@@ -78,7 +78,8 @@ USAGE
   clearcote cloud webhooks add <url> | list | rm <id> | test <id>      (all flags: clearcote cloud --help)
 
 INFO FLAGS
-  --quick          skip everything that needs the network or a launch (seat count, launch test)
+  --quick          skip everything that needs the network or a launch (seat count, launch test),
+                   and the GPU probe (lspci / system_profiler / registry)
   --json           machine-readable output
   --proxy <url>    resolve the exit IP, timezone and language a launch through this proxy would use
 
@@ -243,7 +244,7 @@ export async function buildInfo(
     process.env.CLEARCOTE_BROWSER_VERSION, !!flags.quick);
   const report: InfoReport = {
     sdk: { version: SDK_VERSION, node: process.version, platform: `${process.platform}-${process.arch}` },
-    host: hostInfo(),
+    host: hostInfo(!!flags.quick),
     license: { source: src.source, ...(src.masked ? { key: src.masked } : {}) },
     binary: {
       source: envBinary ? "CLEARCOTE_BINARY" : pick ? "cache" : "none",
@@ -478,7 +479,10 @@ const COMMAND_NOTES: Record<string, string> = {
     + "  --device   sign in from a browser instead: shows a link and a code, and saves the key the\n"
     + "             site issues once you approve it there. Nothing to copy or paste.",
   logout: "Removes the saved key (and what device login recorded about it).",
-  info: "Reports the SDK, this machine, the licence, the cached builds and what a launch would use. Never downloads.",
+  info: "Reports the SDK, this machine (CPU, cores, RAM, GPU, OS, virtual machine, container, display), the\n"
+    + "  licence, the cached builds and what a launch would use. Never downloads. Prints no secrets: the key\n"
+    + "  is masked and proxy credentials are not shown. Paste `clearcote info --proxy <url>` into a\n"
+    + "  blocked-site report.",
   bench: "Starts N browsers, loads a page in each for a while, and reports what each browser costs in CPU\n"
     + "  and RAM on this machine, how long pages take, and about how many browsers it runs at once.\n"
     + "  Paste the output into a support request. Every browser counts against your licence's seats while\n"

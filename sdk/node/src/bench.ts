@@ -29,8 +29,65 @@ export interface HostReport {
   virtual: string | null;
   /** Windows: this is a Remote Desktop session (no GPU acceleration by default). */
   remoteSession: boolean;
-  /** The display adapters the OS reports; `software` when none of them can draw 3D. */
-  gpu: { adapters: string[]; software: boolean };
+  /** The display adapters the OS reports; `software` when none of them can draw 3D. null: not probed (`info --quick`). */
+  gpu: { adapters: string[]; software: boolean } | null;
+  /** "Docker", "Podman", "Kubernetes", "Docker (Clearcote image)", ...; null outside a container. */
+  container?: string | null;
+  /** Linux: "x11" / "wayland" when a display is set (a headed browser can open), "none" otherwise; null elsewhere. */
+  display?: string | null;
+  /** The persona variables of the Docker image that are set (PERSONA_ENV only, never the rest of the environment). */
+  personaEnv?: Record<string, string>;
+}
+
+/** Every host probe that starts a program gives up after this many milliseconds and reports what it has. */
+export const PROBE_TIMEOUT_MS = 3000;
+
+/** PCI vendor ids for the /sys/class/drm fallback (no lspci, as in slim containers). */
+const PCI_VENDORS: Record<string, string> = {
+  "10de": "NVIDIA", "1002": "AMD", "8086": "Intel", "1af4": "virtio GPU", "1234": "QEMU standard VGA",
+  "15ad": "VMware SVGA", "80ee": "VirtualBox Graphics", "1a03": "ASPEED", "102b": "Matrox",
+  "1414": "Microsoft Hyper-V video", "1013": "Cirrus Logic", "1b36": "QEMU qxl",
+};
+
+/** The persona variables the Docker image reads (docker/serve.py) that matter for a block report. */
+export const PERSONA_ENV = ["CC_PLATFORM", "CC_PLATFORM_VERSION", "CC_HEADLESS"] as const;
+
+/** The display adapters in `lspci` output: its VGA, 3D and display controller lines, without the slot. */
+export function lspciAdapters(text: string | null | undefined): string[] {
+  return (text ?? "").split("\n").filter((l) => /vga|3d controller|display controller/i.test(l))
+    .map((l) => l.replace(/^\S+\s+[^:]+:\s*/, "").trim());
+}
+
+/** A /sys/class/drm card's PCI ids ("0x10de", "0x2484") as "NVIDIA [10de:2484]". */
+export function drmAdapter(vendor: string, device: string): string {
+  const v = (vendor ?? "").trim().toLowerCase().replace("0x", "");
+  const d = (device ?? "").trim().toLowerCase().replace("0x", "");
+  return `${PCI_VENDORS[v] ?? "PCI vendor"} [${v || "?"}:${d || "?"}]`;
+}
+
+/** "Docker", "Podman", "Kubernetes", ... from the markers a container leaves, with " (Clearcote image)" in the
+ * Clearcote Docker image; null outside a container. */
+export function containerName(m: { dockerenv?: boolean; containerenv?: boolean; cgroup?: string; kubernetes?: boolean; clearcoteImage?: boolean } = {}): string | null {
+  const cg = (m.cgroup ?? "").toLowerCase();
+  const name = m.dockerenv ? "Docker" : m.containerenv || cg.includes("libpod") ? "Podman"
+    : m.kubernetes || cg.includes("kubepods") ? "Kubernetes" : cg.includes("docker") ? "Docker"
+    : cg.includes("lxc") ? "LXC" : cg.includes("containerd") ? "containerd" : null;
+  return m.clearcoteImage ? `${name ?? "Docker"} (Clearcote image)` : name;
+}
+
+/** Linux: "x11" or "wayland" when a display is set (a headed browser can open), else "none". */
+export function displayKind(env: Record<string, string | undefined>): string {
+  return env.DISPLAY ? "x11" : env.WAYLAND_DISPLAY ? "wayland" : "none";
+}
+
+/** The persona variables that are set (PERSONA_ENV only), values cut to 40 characters. */
+export function personaEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of PERSONA_ENV) {
+    const v = String(env[k] ?? "").trim();
+    if (v) out[k] = v.slice(0, 40);
+  }
+  return out;
 }
 
 // Adapters that cannot accelerate Chromium: Windows' fallback drivers, hypervisor and BMC display chips,
@@ -39,8 +96,12 @@ const SOFTWARE_GPU = /basic display|basic render|remote display|hyper-v video|vm
 const VIRTUAL_HW = /vmware|virtualbox|qemu|kvm|xen|virtual machine|hvm domu|amazon ec2|google compute|droplet|openstack|bochs|parallels|hetzner|vultr|linode/i;
 
 function run(cmd: string, args: string[], timeout = 15000): string {
-  const r = spawnSync(cmd, args, { encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  return r.status === 0 ? r.stdout : "";
+  try {
+    const r = spawnSync(cmd, args, { encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    return r.status === 0 ? r.stdout : "";
+  } catch {
+    return "";
+  }
 }
 
 function readText(p: string): string {
@@ -50,7 +111,7 @@ function readText(p: string): string {
 /** `reg query` values as name -> data (every value of every subkey with `/s`). The registry, not WMI:
  * PowerShell's Get-CimInstance takes 1-2 s to start, reg.exe answers in ~50 ms. */
 function regValues(key: string, ...args: string[]): Array<[string, string]> {
-  return run("reg", ["query", key, ...args]).split(/\r?\n/)
+  return run("reg", ["query", key, ...args], PROBE_TIMEOUT_MS).split(/\r?\n/)
     .map((l) => /^\s+(\S+)\s+REG_\w+\s+(.*)$/.exec(l))
     .filter((m): m is RegExpExecArray => !!m)
     .map((m) => [m[1], m[2].trim()] as [string, string]);
@@ -71,17 +132,26 @@ function windowsHost(): HostReport {
   const nt = Object.fromEntries(regValues("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"));
   const bios = Object.fromEntries(regValues("HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS"));
   const cpu = Object.fromEntries(regValues("HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"));
-  const gpu = [...new Set(regValues(WINDOWS_DISPLAY_CLASS, "/s", "/v", "DriverDesc").map(([, v]) => v).filter(Boolean))];
   const hw = `${bios.SystemManufacturer ?? ""} ${bios.SystemProductName ?? ""}`.trim();
   return {
     cpu: { model: (cpu.ProcessorNameString || os.cpus()[0]?.model || "unknown").trim(), threads: os.cpus().length },
     // os.totalmem/freemem are GlobalMemoryStatusEx's total and available physical memory.
     memory: { totalMB: Math.floor(os.totalmem() / 2 ** 20 + 0.5), freeMB: Math.floor(os.freemem() / 2 ** 20 + 0.5) },
-    os: windowsName(nt.ProductName ?? "", dword(nt.CurrentMajorVersionNumber), dword(nt.CurrentMinorVersionNumber), nt.CurrentBuild ?? ""),
+    // reg.exe timed out (a machine under heavy load): the version the runtime knows, without the edition.
+    os: Object.keys(nt).length
+      ? windowsName(nt.ProductName ?? "", dword(nt.CurrentMajorVersionNumber), dword(nt.CurrentMinorVersionNumber), nt.CurrentBuild ?? "")
+      : windowsName("", ...([...os.release().split("."), "", "", ""].slice(0, 3) as [string, string, string])),
     virtual: VIRTUAL_HW.test(hw) ? `virtual machine (${hw})` : null,
     remoteSession: /^rdp-/i.test(process.env.SESSIONNAME ?? ""),
-    gpu: { adapters: gpu, software: !gpu.some((g) => !SOFTWARE_GPU.test(g)) },
+    gpu: null,
+    container: null,
+    display: null,
   };
+}
+
+function windowsGpu(): NonNullable<HostReport["gpu"]> {
+  const gpu = [...new Set(regValues(WINDOWS_DISPLAY_CLASS, "/s", "/v", "DriverDesc").map(([, v]) => v).filter(Boolean))];
+  return { adapters: gpu, software: !gpu.some((g) => !SOFTWARE_GPU.test(g)) };
 }
 
 function linuxHost(): HostReport {
@@ -90,52 +160,105 @@ function linuxHost(): HostReport {
   const model = /^model name\s*:\s*(.+)$/m.exec(readText("/proc/cpuinfo"))?.[1]?.trim() ?? os.cpus()[0]?.model ?? "unknown";
   const pretty = /^PRETTY_NAME="?([^"\n]*)"?/m.exec(readText("/etc/os-release"))?.[1] ?? "Linux";
   const hw = `${readText("/sys/class/dmi/id/sys_vendor").trim()} ${readText("/sys/class/dmi/id/product_name").trim()}`.trim();
-  const container = existsSync("/.dockerenv") || existsSync("/run/.containerenv");
-  let adapters = run("lspci", []).split("\n").filter((l) => /vga|3d controller|display controller/i.test(l))
-    .map((l) => l.replace(/^\S+\s+[^:]+:\s*/, "").trim());
-  const dri = existsSync("/dev/dri") && readdirSync("/dev/dri").some((n) => n.startsWith("renderD"));
-  if (!adapters.length && dri) adapters = ["render node in /dev/dri"];
+  const kernel = os.release();
   return {
     cpu: { model, threads: os.cpus().length },
     memory: { totalMB: Math.floor(kb("MemTotal") / 1024 + 0.5), freeMB: Math.floor(kb("MemAvailable") / 1024 + 0.5) },
-    os: `${pretty} (kernel ${os.release()})`,
-    virtual: container ? "container" : VIRTUAL_HW.test(hw) ? `virtual machine (${hw})` : null,
+    os: `${pretty} (kernel ${kernel})`,
+    virtual: VIRTUAL_HW.test(hw) ? `virtual machine (${hw})` : /microsoft/i.test(kernel) ? "virtual machine (WSL2)" : null,
     remoteSession: false,
-    gpu: { adapters, software: !dri || !adapters.some((g) => !SOFTWARE_GPU.test(g)) },
+    gpu: null,
+    container: containerName({
+      dockerenv: existsSync("/.dockerenv"), containerenv: existsSync("/run/.containerenv"), cgroup: readText("/proc/1/cgroup"),
+      kubernetes: !!process.env.KUBERNETES_SERVICE_HOST,
+      clearcoteImage: existsSync("/serve.py") && existsSync("/usr/local/share/clearcote/fonts"),
+    }),
+    display: displayKind(process.env),
   };
 }
 
+function listDir(p: string): string[] {
+  try { return readdirSync(p); } catch { return []; }
+}
+
+function linuxGpu(): NonNullable<HostReport["gpu"]> {
+  let adapters = lspciAdapters(run("lspci", [], PROBE_TIMEOUT_MS));
+  if (!adapters.length) {
+    const cards = listDir("/sys/class/drm").filter((n) => /^card\d+$/.test(n)).sort();
+    adapters = [...new Set(cards.filter((c) => readText(`/sys/class/drm/${c}/device/vendor`))
+      .map((c) => drmAdapter(readText(`/sys/class/drm/${c}/device/vendor`), readText(`/sys/class/drm/${c}/device/device`))))];
+  }
+  const dri = listDir("/dev/dri").some((n) => n.startsWith("renderD"));
+  if (!adapters.length && dri) adapters = ["render node in /dev/dri"];
+  return { adapters, software: !dri || !adapters.some((g) => !SOFTWARE_GPU.test(g)) };
+}
+
 function macHost(): HostReport {
-  const sysctl = (k: string) => run("sysctl", ["-n", k]).trim();
-  const adapters = run("system_profiler", ["SPDisplaysDataType"], 30000).split("\n")
-    .map((l) => /Chipset Model:\s*(.+)/.exec(l)?.[1]?.trim()).filter((x): x is string => !!x);
+  const sysctl = (k: string) => run("sysctl", ["-n", k], PROBE_TIMEOUT_MS).trim();
   const vm = sysctl("kern.hv_vmm_present") === "1";
   // os.freemem() counts only pages nothing holds; inactive and speculative pages are free for the taking too.
-  const vmStat = run("vm_stat", []);
+  const vmStat = run("vm_stat", [], PROBE_TIMEOUT_MS);
   const pageSize = Number(/page size of (\d+)/.exec(vmStat)?.[1] ?? 4096);
   const freePages = ["Pages free", "Pages inactive", "Pages speculative"]
     .reduce((a, k) => a + Number(new RegExp(`${k}:\\s+(\\d+)`).exec(vmStat)?.[1] ?? 0), 0);
   return {
     cpu: { model: sysctl("machdep.cpu.brand_string") || os.cpus()[0]?.model || "unknown", threads: os.cpus().length },
     memory: { totalMB: Math.floor(Number(sysctl("hw.memsize") || os.totalmem()) / 2 ** 20 + 0.5), freeMB: Math.floor((freePages * pageSize) / 2 ** 20 + 0.5) },
-    os: `macOS ${run("sw_vers", ["-productVersion"]).trim() || os.release()}`,
+    os: `macOS ${run("sw_vers", ["-productVersion"], PROBE_TIMEOUT_MS).trim() || os.release()}`,
     virtual: vm ? "virtual machine" : null,
     remoteSession: false,
-    gpu: { adapters, software: !adapters.some((g) => !SOFTWARE_GPU.test(g)) },
+    gpu: null,
+    container: null,
+    display: null,
   };
 }
 
-/** The machine: CPU, RAM, OS, VM or not, and whether there is a GPU Chromium can draw with. Local only. */
-export function hostInfo(): HostReport {
-  // The CPU, OS, VM and GPU do not change while a process runs, and reading them spawns reg / lspci /
-  // system_profiler: read them once. Free memory changes, and is cheap to read again.
-  hostOnce ??= process.platform === "win32" ? windowsHost() : process.platform === "darwin" ? macHost() : linuxHost();
+function macGpu(): NonNullable<HostReport["gpu"]> {
+  const adapters = run("system_profiler", ["SPDisplaysDataType"], PROBE_TIMEOUT_MS).split("\n")
+    .map((l) => /Chipset Model:\s*(.+)/.exec(l)?.[1]?.trim()).filter((x): x is string => !!x);
+  return { adapters, software: !adapters.some((g) => !SOFTWARE_GPU.test(g)) };
+}
+
+function safe<T>(fn: () => T, fallback: T): T {
+  try { return fn(); } catch { return fallback; } // a probe never breaks `clearcote info`
+}
+
+/** Test seam: replace the platform probes (host facts, GPU, free memory) and forget what was read. */
+export const hostProbes = {
+  host: (): HostReport => (process.platform === "win32" ? windowsHost() : process.platform === "darwin" ? macHost() : linuxHost()),
+  gpu: (): NonNullable<HostReport["gpu"]> => (process.platform === "win32" ? windowsGpu() : process.platform === "darwin" ? macGpu() : linuxGpu()),
+  freeMB: (): number => freeMB(),
+  reset(): void { hostOnce = undefined; gpuOnce = undefined; hostReads = 0; },
+};
+
+/**
+ * The machine: CPU, RAM, OS, VM or not, container, display, persona variables, and whether there is a GPU
+ * Chromium can draw with. Local only; no probe needs admin rights, each program it starts gets
+ * PROBE_TIMEOUT_MS, and a probe that fails reports "unknown" (or nothing) instead of throwing.
+ *
+ * `quick` skips the GPU probe (`gpu` is null): on Linux it runs lspci, on macOS system_profiler. The CPU,
+ * cores, RAM, OS, VM hint and container need no such program (Windows reads them with reg.exe, ~50 ms).
+ */
+export function hostInfo(quick = false): HostReport {
+  // The CPU, OS, VM and GPU do not change while a process runs: read them once. Free memory changes, and
+  // is cheap to read again.
+  hostOnce ??= safe(hostProbes.host, {
+    cpu: { model: "unknown", threads: os.cpus().length || 1 }, memory: { totalMB: 0, freeMB: 0 }, os: "unknown",
+    virtual: null, remoteSession: false, gpu: null, container: null, display: null,
+  });
   const h = structuredClone(hostOnce);
-  if (hostReads++) h.memory.freeMB = freeMB();
-  return h;
+  if (hostReads++) h.memory.freeMB = safe(hostProbes.freeMB, 0);
+  if (!quick) gpuOnce ??= safe(hostProbes.gpu, { adapters: [], software: true });
+  // Key order: the Python SDK's host_info.
+  return {
+    cpu: h.cpu, memory: h.memory, os: h.os, virtual: h.virtual, remoteSession: h.remoteSession,
+    gpu: quick ? null : structuredClone(gpuOnce!), container: h.container ?? null, display: h.display ?? null,
+    personaEnv: personaEnv(process.env),
+  };
 }
 
 let hostOnce: HostReport | undefined;
+let gpuOnce: HostReport["gpu"] | undefined;
 let hostReads = 0;
 
 function freeMB(): number {
@@ -152,15 +275,29 @@ function freeMB(): number {
 const tenths = (x: number) => (Math.floor(x * 10 + 0.5) / 10).toFixed(1);
 const gb = (mb: number) => tenths(mb / 1024);
 
-/** The Host lines of `clearcote info` (and the top of `clearcote bench`). */
+const DISPLAY_LINES: Record<string, string> = {
+  x11: "DISPLAY is set: a headed browser can open",
+  wayland: "WAYLAND_DISPLAY is set: a headed browser can open",
+  none: "no display (headless or Xvfb needed)",
+};
+
+/** The Host lines of `clearcote info` (and the top of `clearcote bench`). The Container, Display and
+ * Persona env lines only appear when there is something to say. */
 export function hostLines(h: HostReport): string[] {
+  const ram = h.memory.totalMB ? `${gb(h.memory.totalMB)} GB RAM (${gb(h.memory.freeMB)} GB free)` : "RAM unknown";
   const lines = [
-    `Host            ${h.cpu.model}, ${h.cpu.threads} threads, ${gb(h.memory.totalMB)} GB RAM (${gb(h.memory.freeMB)} GB free)`,
-    `                ${h.os}, ${h.virtual ?? "physical machine"}${h.remoteSession ? ", Remote Desktop session" : ""}`,
+    `Host            ${h.cpu.model || "unknown"}, ${h.cpu.threads} threads, ${ram}`,
+    `                ${h.os || "unknown"}, ${h.virtual || "physical machine"}${h.remoteSession ? ", Remote Desktop session" : ""}`,
   ];
-  if (!h.gpu.adapters.length) lines.push("GPU             none found: Chromium draws every page on the CPU");
-  else if (h.gpu.software) lines.push(`GPU             ${h.gpu.adapters.join(", ")} (no 3D acceleration: Chromium draws every page on the CPU)`);
-  else lines.push(`GPU             ${h.gpu.adapters.join(", ")}`);
+  if (h.container) lines.push(`Container       ${h.container}`);
+  if (h.display) lines.push(`Display         ${DISPLAY_LINES[h.display] ?? h.display}`);
+  const pe = Object.entries(h.personaEnv ?? {});
+  if (pe.length) lines.push(`Persona env     ${pe.map(([k, v]) => `${k}=${v}`).join("  ")}`);
+  const g = h.gpu;
+  if (!g) lines.push("GPU             not checked (--quick)");
+  else if (!g.adapters.length) lines.push("GPU             none found: Chromium draws every page on the CPU");
+  else if (g.software) lines.push(`GPU             ${g.adapters.join(", ")} (no 3D acceleration: Chromium draws every page on the CPU)`);
+  else lines.push(`GPU             ${g.adapters.join(", ")}`);
   return lines;
 }
 
@@ -468,7 +605,7 @@ export function summarizeBench(raw: BenchRaw): BenchReport {
       ? `The CPU was full during the test: ${raw.concurrency} browsers at once is more than this machine runs smoothly; pages slow down and time out once it is.`
       : `The CPU was full during the test, but these browsers used only ${tenths(browsersPct)} % of it: other programs on this machine took the rest, and every browser slows down once it is full.`);
   }
-  if (raw.host.gpu.software) {
+  if (raw.host.gpu?.software) {
     advice.push("No GPU Chromium can use: every page is drawn on the CPU, so each browser costs more CPU. Run headless and block images/media you do not need.");
   }
   if (raw.host.remoteSession) advice.push("This is a Remote Desktop session: headed browsers here get no GPU acceleration.");

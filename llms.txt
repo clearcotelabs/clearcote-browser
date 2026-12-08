@@ -20,7 +20,7 @@ Pre-release, building in the open.
                      proxy={"server": "http://host:8080", "username": "u", "password": "p"})
     page = browser.new_page(); page.goto("https://example.com")
 
-Command line (SDK 0.46.0, Python and Node): `clearcote install`, `clearcote info` (checks the install, engine features, a launch test, licence seats), `clearcote login [key]`, `clearcote clear-cache`, `clearcote serve` (one CDP endpoint, many identities chosen per connection).
+Command line (SDK 0.46.0, Python and Node): `clearcote install`, `clearcote info` (checks the install, the machine: CPU, RAM, GPU, OS, VM or container, display; engine features, a launch test, licence seats; `--proxy <url>` adds the exit IP and country), `clearcote login [key]`, `clearcote clear-cache`, `clearcote serve` (one CDP endpoint, many identities chosen per connection).
 
 ## Tiers
 - Open source: no account, reproducible from public source, full engine-level fingerprint control.

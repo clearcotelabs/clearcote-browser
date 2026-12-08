@@ -123,6 +123,8 @@ docker run -d --rm -v clearcote-cache:/opt/xdg-cache --shm-size=1g -p 127.0.0.1:
 docker exec <container> clearcote info --quick   # which scripts render, which families are genuine
 ```
 
+Inside the image `clearcote info` also says `Container       Docker (Clearcote image)` and prints the `CC_PLATFORM`, `CC_PLATFORM_VERSION` and `CC_HEADLESS` you set (no other variables). For a blocked-site report run `docker exec <container> clearcote info --proxy "<your proxy>"` and paste the output.
+
 ## Licensed engine (Free with GitHub or Pro)
 
 The image bakes in the **open** engine. Set `CLEARCOTE_LICENSE_KEY` and the container resolves the
