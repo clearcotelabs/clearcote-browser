@@ -98,7 +98,7 @@ body:
         - Residential
         - Datacenter
         - Mobile
-        - None
+        - No proxy
     validations:
       required: true
 
