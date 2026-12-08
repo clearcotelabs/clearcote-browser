@@ -349,14 +349,26 @@ def test_pacer_stops_at_a_failing_move():
 
 
 def test_trim_to_cuts_near_the_budget_at_a_slow_sample():
-    from clearcote._motion import make_persona, plan_ambient
+    # Seeded plans (plan_ambient's default rng is unseeded, so a rare plan fell outside 0.85-1.10 and failed).
+    # trim_to's contract: a slow sample in [0.85, 1.10] x ms; failing that, one in [0.8, 1.15]; failing that,
+    # forward to where the move has slowed (<= 10 % of peak) within 2 x ms. 0.85-1.10 holds for nearly all plans.
+    from clearcote._motion import make_persona, mulberry32, plan_ambient
     p = make_persona("trim")
     for ms in (600, 1200, 1500, 4000):
-        plan = plan_ambient((300, 300), {"width": 1280, "height": 800}, p, ms)
-        cut = _pacing.trim_to(plan, ms)
-        total = sum(s[2] for s in cut)
-        assert 0.85 * ms <= total <= 1.1 * ms, (ms, total)
-        assert cut == plan[:len(cut)], "trim only drops a tail; it never changes a sample"
+        inside, n = 0, 200
+        for seed in range(n):
+            plan = plan_ambient((300, 300), {"width": 1280, "height": 800}, p, ms, mulberry32(seed))
+            cut = _pacing.trim_to(plan, ms)
+            total = sum(s[2] for s in cut)
+            assert cut == plan[:len(cut)], "trim only drops a tail; it never changes a sample"
+            assert total >= 0.8 * ms, (ms, seed, total)
+            if total > 1.15 * ms:
+                peak = max(_pacing._speed(plan, k) for k in range(len(plan)))
+                assert total <= 2 * ms, (ms, seed, total)
+                assert _pacing._speed(plan, len(cut) - 1) <= 0.1 * peak, (ms, seed)
+            if 0.85 * ms <= total <= 1.1 * ms:
+                inside += 1
+        assert inside / n >= 0.98, (ms, inside)
 
 
 def test_trim_to_a_short_ask_does_not_stop_the_pointer_mid_flight():

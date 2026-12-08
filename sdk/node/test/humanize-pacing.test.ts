@@ -268,14 +268,29 @@ describe("pacing.walk", () => {
   });
 
   it("trimTo cuts an ambient plan near the budget, dropping only a tail", () => {
+    // Seeded plans (planAmbient's default rng is unseeded: one plan in ~300 fell outside 0.85-1.10 and failed CI).
+    // trimTo's contract: a slow sample in [0.85, 1.10] x ms; failing that, one in [0.8, 1.15]; failing that, forward
+    // to where the move has slowed (<= 10 % of peak) within 2 x ms. Measured over 2,000 seeds per budget: min 0.80,
+    // max 1.27 (the forward case); 0.85-1.10 holds for >= 99.6 %.
     const p = makePersona("trim");
     for (const ms of [600, 1200, 1500, 4000]) {
-      const plan = planAmbient({ x: 300, y: 300 }, { width: 1280, height: 800 }, p, ms);
-      const cut = trimTo(plan, ms);
-      const { total } = schedule(cut);
-      expect(total).toBeGreaterThanOrEqual(0.85 * ms);
-      expect(total).toBeLessThanOrEqual(1.1 * ms);
-      expect(cut).toEqual(plan.slice(0, cut.length));
+      let inside = 0;
+      const N = 200;
+      for (let seed = 0; seed < N; seed++) {
+        const plan = planAmbient({ x: 300, y: 300 }, { width: 1280, height: 800 }, p, ms, mulberry32(seed));
+        const cut = trimTo(plan, ms);
+        const { total } = schedule(cut);
+        expect(cut).toEqual(plan.slice(0, cut.length));
+        expect(total, `${ms} ms seed ${seed}`).toBeGreaterThanOrEqual(0.8 * ms);
+        if (total > 1.15 * ms) {
+          let peak = 0;
+          for (let k = 0; k < plan.length; k++) peak = Math.max(peak, speedAt(plan, k));
+          expect(total, `${ms} ms seed ${seed}`).toBeLessThanOrEqual(2 * ms);
+          expect(speedAt(plan, cut.length - 1), `${ms} ms seed ${seed}`).toBeLessThanOrEqual(0.1 * peak);
+        }
+        if (total >= 0.85 * ms && total <= 1.1 * ms) inside++;
+      }
+      expect(inside / N, `${ms} ms`).toBeGreaterThanOrEqual(0.98);
     }
   });
 

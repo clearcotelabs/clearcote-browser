@@ -154,7 +154,9 @@ describe("humanized typing: key rollover", () => {
   });
 
   it("a failure inside a roll releases both keys and stops typing", async () => {
-    const text = "asdf";
+    // Alternate-hand pairs only: at rate 1 each rolls with certainty (factor 1.35, capped at 1). "asdf" was
+    // same-hand (0.65 per pair), so about 1 run in 23 rolled no pair at all and nothing failed (flaky in CI).
+    const text = "akdj";
     const events = await typeWith(1, text, { failOverlap: true });
     // the roll's first key went down; its partner's keydown threw
     const downs = events.filter(([op]) => op === "down").map(([, k]) => k);
