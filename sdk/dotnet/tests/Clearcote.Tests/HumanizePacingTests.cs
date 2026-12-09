@@ -329,6 +329,10 @@ public class HumanizePacingTests
         var page = DispatchProxy.Create<IPage, HumanizeShiftTests.Recorder>();
         ((HumanizeShiftTests.Recorder)(object)page).Mouse = mouse;
         var st = Activator.CreateInstance(StateType, nonPublic: true)!;   // Known false: nothing placed it yet
+        // The view a real page reports (ViewBoundsAsync's cache): this fake page cannot be measured, and an unmeasured
+        // view is walked unclamped, so a path entering near a side could leave the window (failed ~1 run in 20 on CI).
+        StateType.GetField("View")!.SetValue(st, ((double, double)?)(1280.0, 800.0));
+        StateType.GetField("ViewAt")!.SetValue(st, Environment.TickCount64 + 60_000);
         var sw = Stopwatch.StartNew();
         await (Task)Drift.Invoke(null, new object?[] { page, Motion.MakePersona("drift-net"), st, ms })!;
         double took = sw.Elapsed.TotalMilliseconds;
