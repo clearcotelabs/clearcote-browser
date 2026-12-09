@@ -227,7 +227,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.72.3"
+__version__ = "0.72.4"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
