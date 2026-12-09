@@ -32,7 +32,7 @@ import sys
 import threading
 import time
 
-from ._license import LicenseError, _user_agent
+from ._license import STALE_TOKEN_REFUSAL, LicenseError, _user_agent
 from ._net import proxied_request
 
 TOKEN_ENV = "CLEARCOTE_PERSONA_TOKEN"
@@ -485,11 +485,24 @@ def apply(exe, args, env, lease, supports=None, runner=None, fetch=None, now=Non
     from ._clockcheck import assert_clock_for
     assert_clock_for(lease.token, "licence token", now)
     sel, profile_json, args = selector_from_args(args)
-    facts = host_facts(exe, args, lease.token, runner=runner, env=env)
+    # The probe runs the engine with the run-token, so it meets the engine's stale-token guard before the launch
+    # does: another process launching with a newer token in between makes the engine refuse this one. The launch
+    # retries that (_retry_on_stale_run_token); the probe must too, or a seeded launch dies here.
+    refreshed = False
+    try:
+        facts = host_facts(exe, args, lease.token, runner=runner, env=env)
+    except PersonaServiceError as e:
+        refresh = getattr(lease, "refresh_token", None)
+        if STALE_TOKEN_REFUSAL not in str(e) or refresh is None or not refresh() or not lease.token:
+            raise
+        refreshed = True
+        facts = host_facts(exe, args, lease.token, runner=runner, env=env)
     token = persona_token_for(lease, sel, facts, profile_json=profile_json, fetch=fetch)
     assert_clock_for(token, "persona token", now)
     warn_gpu_host_mismatch(token, facts, args, sel, profile_json, quiet)
     env = dict(os.environ if env is None else env)
+    if refreshed and "CLEARCOTE_RUN_TOKEN" in env:
+        env["CLEARCOTE_RUN_TOKEN"] = lease.token  # the launch env still holds the refused token: hand it the new one
     return args, inject_persona_token(env, token)
 
 

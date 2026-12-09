@@ -355,4 +355,60 @@ public class PersonaTests : IDisposable
         l.Stop();
         return port;
     }
+
+    // ── the host-facts probe meets the engine's stale run-token guard (another process launched with a newer token) ──
+
+    private const string Refusal = "it exited with code 1: licence: this run-token is older than the last one accepted here (system clock set back?); refusing.";
+
+    /// The engine's guard: any run-token but the newest is refused.
+    private static PersonaToken.FactsRunner Guarded(string newest, List<string> seen) => (cmd, env) =>
+    {
+        seen.Add(env["CLEARCOTE_RUN_TOKEN"]);
+        if (env["CLEARCOTE_RUN_TOKEN"] != newest) throw new InvalidOperationException(Refusal);
+        return "{\"gpu_vendor\":\"nvidia\"}";
+    };
+
+    private static (LeaseSession Lease, Func<int> Refreshes) Refreshing(bool ok = true)
+    {
+        var token = "old.sig";
+        var n = 0;
+        var lease = new LeaseSession(() => token, "L1", () => Task.CompletedTask, () => throw new InvalidOperationException(), () =>
+        {
+            n++;
+            if (ok) token = "new.sig";
+            return Task.FromResult(ok);
+        });
+        return (lease, () => n);
+    }
+
+    [Fact]
+    public async Task Stale_probe_mints_a_fresh_token_and_probes_again()
+    {
+        var (lease, refreshes) = Refreshing();
+        var seen = new List<string>();
+        var plan = await PersonaToken.PrepareAsync(_exe, new[] { "--fingerprint=1" }, lease, null, R51, Guarded("new.sig", seen), Fetch);
+        Assert.Equal(1, refreshes());
+        Assert.Equal(new[] { "old.sig", "new.sig" }, seen);
+        Assert.Single(_fetches);
+        Assert.Equal("new.sig", lease.Token);   // serve() and every launch attempt read lease.Token when they start the engine
+        Assert.NotEmpty(plan.Vars);
+    }
+
+    [Fact]
+    public async Task Stale_probe_raises_when_no_fresh_token_can_be_had()
+    {
+        var (lease, refreshes) = Refreshing(ok: false);
+        var e = await Assert.ThrowsAsync<PersonaServiceError>(() => PersonaToken.PrepareAsync(_exe, new[] { "--fingerprint=1" }, lease, null, R51, Guarded("new.sig", new()), Fetch));
+        Assert.Contains("older than the last one accepted", e.Message);
+        Assert.Equal(1, refreshes());
+        Assert.Empty(_fetches);
+    }
+
+    [Fact]
+    public async Task Other_probe_failures_do_not_refresh()
+    {
+        var (lease, refreshes) = Refreshing();
+        await Assert.ThrowsAsync<PersonaServiceError>(() => PersonaToken.PrepareAsync(_exe, new[] { "--fingerprint=1" }, lease, null, R51, (_, _) => "not json", Fetch));
+        Assert.Equal(0, refreshes());
+    }
 }

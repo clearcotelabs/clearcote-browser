@@ -370,7 +370,20 @@ internal static class PersonaToken
         // A clock far off makes the engine refuse the token whatever the key: say so before the probe fails on it.
         ClockCheck.AssertFor(lease.Token, "licence token", now);
         var (sel, profileJson, outArgs) = Selector(list);
-        var host = HostFacts(exe, outArgs, lease.Token, runner, runTokenFile);
+        // The probe runs the engine with the run-token, so it meets the engine's stale-token guard before the launch
+        // does: another process launching with a newer token in between makes the engine refuse this one. The launch
+        // retries that (License.RetryOnStaleRunTokenAsync); the probe must too, or a seeded launch dies here. Every
+        // launch path reads lease.Token when it builds the engine's env, so the fresh token reaches it by itself.
+        Dictionary<string, string> host;
+        try
+        {
+            host = HostFacts(exe, outArgs, lease.Token, runner, runTokenFile);
+        }
+        catch (PersonaServiceError e) when (e.Message.Contains(License.StaleTokenRefusal))
+        {
+            if (!await lease.RefreshTokenAsync().ConfigureAwait(false) || string.IsNullOrEmpty(lease.Token)) throw;
+            host = HostFacts(exe, outArgs, lease.Token, runner, runTokenFile);
+        }
         var token = await TokenForAsync(lease, sel, host, profileJson, proxy, fetch).ConfigureAwait(false);
         ClockCheck.AssertFor(token, "persona token", now);
         WarnGpuHostMismatch(token, host, outArgs, sel, profileJson, quiet);

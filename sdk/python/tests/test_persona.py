@@ -346,3 +346,71 @@ def test_async_launch_retries_once_on_a_stale_host_vendor(monkeypatch):
 
     assert asyncio.run(async_api._retry_on_stale_host_vendor_async("exe", [], {}, None, start)) == "ctx"
     assert len(n) == 2
+
+
+# --- the host-facts probe meets the engine's stale run-token guard (another process launched with a newer token) ---
+
+_REFUSAL = ("it exited with code 1: licence: this run-token is older than the last one accepted here "
+            "(system clock set back?); refusing.")
+
+
+def _guarded(newest, calls):
+    """The engine's guard: any run-token but the newest is refused."""
+    def runner(cmd, env):
+        calls.append(env.get("CLEARCOTE_RUN_TOKEN"))
+        if env.get("CLEARCOTE_RUN_TOKEN") != newest:
+            raise RuntimeError(_REFUSAL)
+        return '{"gpu_vendor": "nvidia"}\n'
+    return runner
+
+
+class RefreshingLease(FakeLease):
+    def __init__(self, ok=True):
+        super().__init__(token="old.sig")
+        self.ok, self.refreshes = ok, 0
+
+    def refresh_token(self):
+        self.refreshes += 1
+        if self.ok:
+            self.token = "new.sig"
+        return self.ok
+
+
+def test_stale_probe_mints_a_fresh_token_and_probes_again(exe, service):
+    lease, calls = RefreshingLease(), []
+    pw = {"env": {"CLEARCOTE_RUN_TOKEN": "old.sig", "PATH": "/bin"}}
+    apply_to_pw_kwargs(exe, ["--fingerprint=1"], pw, lease, supports=R51, runner=_guarded("new.sig", calls))
+    assert lease.refreshes == 1 and calls == ["old.sig", "new.sig"]
+    assert len(service.requests) == 1
+    # the launch env held the refused token (launch(), serve()): it now carries the fresh one
+    assert pw["env"]["CLEARCOTE_RUN_TOKEN"] == "new.sig"
+
+
+def test_stale_probe_adds_no_run_token_to_an_env_without_one(exe, service):
+    lease = RefreshingLease()
+    _, env = apply(exe, ["--fingerprint=1"], {"PATH": "/bin"}, lease, supports=R51, runner=_guarded("new.sig", []))
+    assert "CLEARCOTE_RUN_TOKEN" not in env
+
+
+def test_unrefreshed_probe_leaves_the_callers_run_token_alone(exe, service, facts_runner):
+    _, env = apply(exe, ["--fingerprint=1"], {"CLEARCOTE_RUN_TOKEN": "theirs"}, FakeLease(), supports=R51,
+                   runner=facts_runner)
+    assert env["CLEARCOTE_RUN_TOKEN"] == "theirs"
+
+
+def test_stale_probe_raises_when_no_fresh_token_can_be_had(exe, service):
+    lease = RefreshingLease(ok=False)
+    with pytest.raises(PersonaServiceError, match="older than the last one accepted"):
+        apply(exe, ["--fingerprint=1"], {}, lease, supports=R51, runner=_guarded("new.sig", []))
+    assert lease.refreshes == 1
+    _persona.clear_caches()
+    with pytest.raises(PersonaServiceError, match="older than the last one accepted"):  # a lease that cannot refresh
+        apply(exe, ["--fingerprint=2"], {}, FakeLease(token="old.sig"), supports=R51, runner=_guarded("new.sig", []))
+    assert service.requests == []
+
+
+def test_other_probe_failures_do_not_refresh(exe, service):
+    lease = RefreshingLease()
+    with pytest.raises(PersonaServiceError, match="host facts"):
+        apply(exe, ["--fingerprint=1"], {}, lease, supports=R51, runner=lambda cmd, env: "not json")
+    assert lease.refreshes == 0

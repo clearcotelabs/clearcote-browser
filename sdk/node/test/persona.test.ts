@@ -144,6 +144,55 @@ describe("server-side personas (r51)", () => {
     await expect(fetchPersonaToken("t", { fingerprint: "1" }, { gpu_vendor: "none" }, null, undefined, ["http://127.0.0.1:9"], 500)).rejects.toThrow(PersonaServiceError);
   });
 
+  describe("stale run-token refused by the host-facts probe", () => {
+    const REFUSAL = "it exited with code 1: licence: this run-token is older than the last one accepted here (system clock set back?); refusing.";
+    // The engine's guard: any token but the newest is refused, as after another process launched with a newer one.
+    const guarded = (newest: string) => (cmd: string[], env: Record<string, string | undefined>) => {
+      runnerCalls.push({ cmd, env });
+      if (env.CLEARCOTE_RUN_TOKEN !== newest) throw new Error(REFUSAL);
+      return '{"gpu_vendor":"nvidia"}';
+    };
+    const refreshing = (ok = true) => {
+      const l = { token: "old.sig", leaseId: "L1", refreshes: 0,
+        async refreshToken() { this.refreshes++; if (ok) this.token = "new.sig"; return ok; } };
+      return l;
+    };
+
+    it("mints a fresh token, probes once more and hands the fresh token to a fixed env", async () => {
+      const l = refreshing();
+      const p = await preparePersonaLaunch(exe, ["--fingerprint=1"], l, undefined, { ...deps(), runner: guarded("new.sig") });
+      expect(l.refreshes).toBe(1);
+      expect(runnerCalls.map((c) => c.env.CLEARCOTE_RUN_TOKEN)).toEqual(["old.sig", "new.sig"]);
+      expect(svc.requests).toHaveLength(1);
+      // serve() builds its env once, with the refused token in it: the launch must get the fresh one.
+      expect(p.env({ CLEARCOTE_RUN_TOKEN: "old.sig", X: "1" })?.CLEARCOTE_RUN_TOKEN).toBe("new.sig");
+      // An env without a run-token (Playwright launches build theirs from lease.token) gets none added.
+      expect(p.env({ X: "1" })?.CLEARCOTE_RUN_TOKEN).toBeUndefined();
+    });
+
+    it("leaves a caller's env alone when the probe did not need a refresh", async () => {
+      const p = await preparePersonaLaunch(exe, ["--fingerprint=1"], lease, undefined, deps());
+      expect(p.env({ CLEARCOTE_RUN_TOKEN: "theirs" })?.CLEARCOTE_RUN_TOKEN).toBe("theirs");
+    });
+
+    it("raises the refusal when no fresh token can be had, or the lease cannot refresh", async () => {
+      const l = refreshing(false);
+      await expect(preparePersonaLaunch(exe, ["--fingerprint=1"], l, undefined, { ...deps(), runner: guarded("new.sig") }))
+        .rejects.toThrow(/older than the last one accepted/);
+      expect(l.refreshes).toBe(1);
+      clearPersonaCaches();
+      await expect(preparePersonaLaunch(exe, ["--fingerprint=2"], { token: "old.sig", leaseId: "L1" }, undefined,
+        { ...deps(), runner: guarded("new.sig") })).rejects.toThrow(/older than the last one accepted/);
+      expect(svc.requests).toHaveLength(0);
+    });
+
+    it("does not refresh for any other probe failure", async () => {
+      const l = refreshing();
+      await expect(preparePersonaLaunch(exe, ["--fingerprint=1"], l, undefined, { ...deps(), runner: () => "not json" })).rejects.toThrow(/host facts/);
+      expect(l.refreshes).toBe(0);
+    });
+  });
+
   it("raises when the engine does not report its host facts", async () => {
     await expect(preparePersonaLaunch(exe, ["--fingerprint=1"], lease, undefined, { ...deps(), runner: () => "not json" })).rejects.toThrow(/host facts/);
     expect(svc.requests).toHaveLength(0);

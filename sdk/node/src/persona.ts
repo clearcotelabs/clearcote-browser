@@ -26,7 +26,7 @@ import { assertClockFor } from "./clockcheck.js";
 import { warmFiles } from "./download.js";
 import { gpuMaker } from "./fingerprint.js";
 import { engineSupportsSwitch } from "./launchopts.js";
-import { LicenseError, licenseUserAgent } from "./license.js";
+import { LicenseError, licenseUserAgent, STALE_TOKEN_REFUSAL } from "./license.js";
 import { proxiedRequest } from "./net.js";
 import { warnOnce } from "./warnings.js";
 import { makeRecoveredCopy, recoveredExe } from "./winlaunch.js";
@@ -66,7 +66,12 @@ export type Probe = (exe: string | undefined, name: string) => boolean;
 export type FactsRunner = (cmd: string[], env: Env) => string;
 export type Fetcher = (runToken: string, sel: Selector, host: HostFacts, profileJson: string | null, proxy: unknown) => Promise<{ token: string; exp: number }>;
 /** What a lease must offer here; the SDK's LeaseSession does. */
-export interface LeaseLike { readonly token: string | null; readonly leaseId?: string | null }
+export interface LeaseLike {
+  readonly token: string | null;
+  readonly leaseId?: string | null;
+  /** The SDK's own lease: mint a fresh run-token after the engine refused this one as stale. */
+  refreshToken?(): Promise<boolean>;
+}
 
 export class PersonaServiceError extends LicenseError {
   constructor(message: string) { super(message); this.name = "PersonaServiceError"; }
@@ -402,7 +407,19 @@ export async function preparePersonaLaunch(exe: string, args: readonly string[],
   // A clock far off makes the engine refuse the token whatever the key: say so before the probe fails on it.
   assertClockFor(l.token, "licence token", deps.now?.());
   const { sel, profileJson, args: out } = selectorFromArgs(args);
-  const host = hostFacts(exe, out, l.token, deps.runner, deps.env);
+  // The probe runs the engine with the run-token, so it meets the engine's stale-token guard before the launch
+  // does: another process launching with a newer token in between makes the engine refuse this one. The launch
+  // retries that (retryOnStaleRunToken); the probe must too, or a seeded launch dies here.
+  let refreshed = false;
+  let host: HostFacts;
+  try {
+    host = hostFacts(exe, out, l.token, deps.runner, deps.env);
+  } catch (e) {
+    const stale = String((e as Error)?.message ?? e).includes(STALE_TOKEN_REFUSAL);
+    if (!stale || !l.refreshToken || !(await l.refreshToken()) || !l.token) throw e;
+    refreshed = true;
+    host = hostFacts(exe, out, l.token, deps.runner, deps.env);
+  }
   let token = await personaTokenFor(l, sel, host, profileJson, proxy, deps.fetch);
   assertClockFor(token, "persona token", deps.now?.());
   warnGpuHostMismatch(token, host, out, sel, profileJson, deps.quiet);
@@ -417,7 +434,9 @@ export async function preparePersonaLaunch(exe: string, args: readonly string[],
     warnGpuHostMismatch(token, fixed, out, sel, profileJson, deps.quiet);
     return true;
   };
-  return { args: out, env: (b) => injectPersonaToken(b ?? { ...process.env }, token), heal };
+  // After a refresh, a caller that built its env once (serve()) still holds the refused token: hand it the new one.
+  const runToken = (b: Env): Env => (refreshed && b.CLEARCOTE_RUN_TOKEN !== undefined && l.token ? { ...b, CLEARCOTE_RUN_TOKEN: l.token } : b);
+  return { args: out, env: (b) => injectPersonaToken(runToken(b ?? { ...process.env }), token), heal };
 }
 
 /**
