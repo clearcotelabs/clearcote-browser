@@ -213,7 +213,8 @@ def test_linux_font_env_user_cache_follows_xdg(linux, monkeypatch, tmp_path):
     assert _fonts._user_conf_dir() == str(tmp_path / "xdg" / "clearcote" / "fontconfig")
 
 
-def test_linux_font_env_last_resort_is_a_private_temp_dir(linux, monkeypatch, tmp_path):
+def test_linux_font_env_last_resort_is_a_private_temp_dir(tmp_path, linux, monkeypatch):
+    # tmp_path first: pytest makes it per sys.platform, and the linux fixture says "linux" on any host
     exe, fonts = _bundle(tmp_path)
     _block(fonts / "fonts.generated.conf")
     blocker = tmp_path / "a-file"
@@ -224,7 +225,8 @@ def test_linux_font_env_last_resort_is_a_private_temp_dir(linux, monkeypatch, tm
     directory = os.path.dirname(path)
     try:
         assert os.path.basename(directory).startswith("cc-fontconfig-")
-        assert os.stat(directory).st_mode & 0o777 == 0o700
+        if os.name == "posix":  # mkdtemp makes it 0700 on POSIX; Windows has no such mode bits
+            assert os.stat(directory).st_mode & 0o777 == 0o700
         assert str(fonts) in _read(path)
     finally:
         shutil.rmtree(directory, ignore_errors=True)

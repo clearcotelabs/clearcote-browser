@@ -160,7 +160,11 @@ function fakeEngine(markers: string[] = [], name = "chrome"): string {
   mkdirSync(dir, { recursive: true });
   const p = join(dir, name);
   writeFileSync(p, Buffer.from(`\x7fELF${markers.join("")}\0--remote-debugging-port\0`, "latin1"));
-  if (process.platform === "win32") writeFileSync(join(dir, "chrome.dll"), Buffer.from(`MZ${markers.join("")}\0`, "latin1"));
+  if (process.platform === "win32") {
+    writeFileSync(join(dir, "chrome.dll"), Buffer.from(`MZ${markers.join("")}\0`, "latin1"));
+    // chrome.dll beside the binary makes it a flat tree, and checkInstall then wants the rest of a real one.
+    for (const f of ["chrome.exe", "chrome_elf.dll", "icudtl.dat", "snapshot_blob.bin", "resources.pak"]) writeFileSync(join(dir, f), "x");
+  }
   return p;
 }
 

@@ -144,7 +144,8 @@ def test_anything_set_explicitly_is_used_alone(monkeypatch):
 # ── 3. primary unreachable: the fallback, then a 60 s breaker ────────────────────────────────────────────
 
 def test_a_closed_primary_falls_back_and_is_skipped_for_a_while(lic, monkeypatch):
-    monkeypatch.setattr(L, "_PRIMARY_RETRY_SEC", 1.5)
+    # The real 60 s window, ended by hand below: a 1.5 s window ran out under a loaded full-suite run before
+    # the in-window steps were done, and the primary was (rightly) tried again.
     primary, fallback = closed_port_url(), lic["origin"]()
     lic["defaults"](primary, fallback.url)
     lease = L.acquire_lease(quiet=True)
@@ -153,7 +154,9 @@ def test_a_closed_primary_falls_back_and_is_skipped_for_a_while(lic, monkeypatch
     lease.stop(wait=True)                              # within the window: straight to the fallback
     assert lic["seen"][2:] == [f"{fallback.url}/api/v1/lease/checkin"]
     assert fallback.paths == ["/api/v1/lease/checkout", "/api/v1/lease/checkin"]
-    time.sleep(1.6)                                    # the window is over: the primary is tried again
+    assert L._primary_down_until                       # the breaker is open...
+    for key in list(L._primary_down_until):            # ...until its window is over: the primary is tried again
+        monkeypatch.setitem(L._primary_down_until, key, time.monotonic() - 1)
     L.acquire_lease(quiet=True).stop(wait=True)
     assert lic["seen"][3:5] == [f"{primary}/api/v1/lease/checkout", f"{fallback.url}/api/v1/lease/checkout"]
 

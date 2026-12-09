@@ -3,7 +3,7 @@
 // for a while after it failed. A base that is set (`licenseApiBase`, CLEARCOTE_LICENSE_API, CLEARCOTE_LEASE_API)
 // is the only one used. Real local HTTP servers stand in for both bases; fetch is wrapped to record every URL
 // and to refuse any host but this machine, so no test can reach a real licence server.
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -136,7 +136,9 @@ describe("default lease bases: the lease server, then clearcotelabs.com", () => 
     isolate();
     const primary = await closedBase();
     const fb = await fakeServer();
-    Object.assign(leaseDefaults, { primary, fallback: fb.base, breakerMs: 1_500 });
+    // The real 60 s window, ended below by moving Date past it: a 1.5 s window can run out on a loaded machine
+    // before the in-window steps are done (the Python twin did), and the primary is then rightly tried again.
+    Object.assign(leaseDefaults, { primary, fallback: fb.base });
     const { urls, bodies } = guardFetch();
 
     const a = await launch();
@@ -151,8 +153,12 @@ describe("default lease bases: the lease server, then clearcotelabs.com", () => 
     await b.stop();
     expect(urls.slice(3)).toEqual([`${fb.base}/api/v1/lease/checkin`, `${fb.base}/api/v1/lease/checkin`]);
 
-    await new Promise((r) => setTimeout(r, 1_600)); // the breaker closes: the primary is tried again
-    await launch();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + leaseDefaults.breakerMs + 1_000 }); // only the clock moves
+    try {
+      await launch(); // the breaker window is over: the primary is tried again
+    } finally {
+      vi.useRealTimers();
+    }
     expect(urls.slice(5)).toEqual([`${primary}/api/v1/lease/checkout`, `${fb.base}/api/v1/lease/checkout`]);
   });
 

@@ -2,6 +2,7 @@
 option rejection, env switching, CloudError mapping, every resource, run polling, webhook
 signatures and cookie selection. Offline: the only server is tests/_fake_cloud.py.
 Mirrors sdk/node/test/cloud.test.ts."""
+import re
 import asyncio
 import hashlib
 import hmac
@@ -630,6 +631,24 @@ def test_cloud_error_for_a_non_json_answer(api):
     assert e.value.status == 503 and e.value.message == "upstream restarting"
 
 
+def _read_request(conn):
+    """Read one whole request, headers and Content-Length body. A server that hangs up with request bytes still
+    unread makes Windows reset the connection, and the client then sees "forcibly closed" instead of the answer."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = conn.recv(65536)
+        if not chunk:
+            return
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    m = re.search(rb"(?im)^content-length:\s*(\d+)", head)
+    while m and len(body) < int(m.group(1)):
+        chunk = conn.recv(65536)
+        if not chunk:
+            return
+        body += chunk
+
+
 def _one_shot_server(answer):
     """A raw TCP server that reads one request and writes ``answer`` (bytes), then hangs up."""
     import threading
@@ -644,7 +663,7 @@ def _one_shot_server(answer):
             except OSError:
                 return
             with conn:
-                conn.recv(65536)
+                _read_request(conn)
                 conn.sendall(answer)
     threading.Thread(target=serve, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.getsockname()[1]}"

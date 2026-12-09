@@ -34,6 +34,22 @@ const CATALOG = {
   ],
 };
 
+// fetchCatalog keeps its answer in ~/.clearcote/catalog.json and reads it back first: on a machine that has
+// used the SDK, the real catalog answered these tests instead of the mock, and the mock overwrote that file.
+// Each test gets a home of its own (HOME on POSIX, USERPROFILE on Windows: what os.homedir() reads).
+const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+beforeEach(() => {
+  const home = tempDir("cc-home-");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+});
+afterEach(() => {
+  for (const [k, v] of Object.entries(realHome)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
 const realFetch = globalThis.fetch;
 function mockCatalog() {
   globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(CATALOG), { status: 200 })) as unknown as typeof fetch;

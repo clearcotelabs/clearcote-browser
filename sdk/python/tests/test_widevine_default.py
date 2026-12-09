@@ -709,8 +709,8 @@ def test_free_launch_stays_off(driver, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("how", ["option", "env"])
 def test_free_launch_opt_in_still_seeds_and_enables(driver, tmp_path, monkeypatch, how):
-    cdm = cached_cdm_dir(str(tmp_path / "wv"))
     monkeypatch.setattr(W.sys, "platform", "linux")  # the hint-file route; Windows adds the fast-update scan
+    cdm = cached_cdm_dir(str(tmp_path / "wv"))  # after the platform: the cache must hold the Linux CDM it looks for
     if how == "env":
         monkeypatch.setenv("CLEARCOTE_WIDEVINE", "1")
         _persistent(tmp_path, fake_engine(tmp_path, ENGINE_1022))

@@ -13,6 +13,9 @@ import {
 import { makeCollection, makeFont } from "./helpers/fontfiles.js";
 import { removeAfterFile, tempDir } from "./helpers/temp.js";
 
+// The real host, read before any test pretends to be another (withPlatform).
+const HOST_PLATFORM = process.platform;
+
 const FC_CACHE = join(tmpdir(), "cc-fc-cache");
 if (!existsSync(FC_CACHE)) removeAfterFile(FC_CACHE);
 
@@ -225,7 +228,7 @@ describe("the generated fontconfig file", () => {
         process.env.CLEARCOTE_CACHE = join(dir, "a-file"); // nothing can be created under a file
         const path = linuxFontEnv(exe).FONTCONFIG_FILE;
         expect(basename(dirname(path))).toMatch(/^cc-fontconfig-/);
-        expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
+        if (HOST_PLATFORM !== "win32") expect(statSync(dirname(path)).mode & 0o777).toBe(0o700); // no mode bits on Windows
         expect(readFileSync(path, "utf8")).toContain(fonts);
         // Its exit hook never runs in a vitest worker: remove the directory here (CI checks temp is left empty).
         rmSync(dirname(path), { recursive: true, force: true });
