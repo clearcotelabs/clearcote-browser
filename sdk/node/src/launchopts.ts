@@ -843,9 +843,15 @@ export function resolveProxy(proxy: PwProxy | undefined, engineSupportsProxyAuth
  * as plain Chrome; plain Chrome with the switch 300). Note for automation: a script that changes the URL more
  * than 200 times in 10 s now sees the extra calls ignored, as in Chrome; `args: ["--disable-ipc-flooding-protection"]`
  * turns the protection back off.
+ * `--use-angle` (bare, no value) is added by Playwright 1.51 and older to every HEADLESS launch on macOS (a
+ * workaround for Chromium bug 1407025); the engine reads it as an empty ANGLE backend and starts the GPU
+ * process with --use-gl=disabled, so the page gets NO WebGL (measured 2026-12-10 on an M2 Pro: r67 and r73
+ * macOS, playwright-core 1.49.1, getContext('webgl') null; stripped, ANGLE Metal as the persona claims; the
+ * Python driver 1.65 and playwright-core 1.52+ never add it). Only the bare form is listed, so a
+ * `--use-angle=<backend>` from the SDK or the caller is untouched, and it is a no-op elsewhere.
  * A caller's own `ignoreDefaultArgs` always wins.
  */
-export const DEFAULT_IGNORED_ARGS: readonly string[] = ["--enable-automation", "--enable-unsafe-swiftshader", "--hide-scrollbars", "--disable-popup-blocking", "--disable-ipc-flooding-protection"];
+export const DEFAULT_IGNORED_ARGS: readonly string[] = ["--enable-automation", "--enable-unsafe-swiftshader", "--hide-scrollbars", "--disable-popup-blocking", "--disable-ipc-flooding-protection", "--use-angle"];
 
 /**
  * `--ignore-gpu-blocklist` for headed launches and for every launch on Windows.

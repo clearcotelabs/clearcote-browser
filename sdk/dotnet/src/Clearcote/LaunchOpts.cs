@@ -577,8 +577,15 @@ public static class LaunchOpts
     /// switch 200, as plain Chrome; plain Chrome with the switch 300). Note for automation: a script that changes
     /// the URL more than 200 times in 10 s now sees the extra calls ignored, as in Chrome;
     /// Args "--disable-ipc-flooding-protection" turns the protection back off.
+    /// <c>--use-angle</c> (bare, no value) is added by Playwright 1.51 and older to every HEADLESS launch on
+    /// macOS (a workaround for Chromium bug 1407025); the engine reads it as an empty ANGLE backend and starts
+    /// the GPU process with --use-gl=disabled, so the page gets NO WebGL (measured 2026-12-10 on an M2 Pro:
+    /// r67 and r73 macOS, playwright-core 1.49.1, getContext('webgl') null; stripped, ANGLE Metal as the
+    /// persona claims; the Python driver 1.65 and playwright-core 1.52+ never add it). Only the bare form is
+    /// listed, so a <c>--use-angle=<backend></c> from the SDK or the caller is untouched, and it is a no-op
+    /// elsewhere.
     /// A caller's own IgnoreDefaultArgs always wins.</para>
-    public static readonly IReadOnlyList<string> DefaultIgnoredArgs = new[] { "--enable-automation", "--enable-unsafe-swiftshader", "--hide-scrollbars", "--disable-popup-blocking", "--disable-ipc-flooding-protection" };
+    public static readonly IReadOnlyList<string> DefaultIgnoredArgs = new[] { "--enable-automation", "--enable-unsafe-swiftshader", "--hide-scrollbars", "--disable-popup-blocking", "--disable-ipc-flooding-protection", "--use-angle" };
 
     /// <c>--ignore-gpu-blocklist</c> for headed launches and for every launch on Windows.
     ///
