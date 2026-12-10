@@ -78,7 +78,8 @@ public class FingerprintTests
         Assert.Contains("--fingerprint-schema=7", Fingerprint.Args(new FingerprintOptions { PersonaSchema = 7 }));
         Assert.Contains("PersonaSchema", Assert.Throws<ArgumentException>(() => Fingerprint.Args(new FingerprintOptions { PersonaSchema = 6 })).Message);
         Assert.Contains("--fingerprint-schema=8", Fingerprint.Args(new FingerprintOptions { PersonaSchema = 8 }));
-        Assert.Contains("PersonaSchema", Assert.Throws<ArgumentException>(() => Fingerprint.Args(new FingerprintOptions { PersonaSchema = 9 })).Message);
+        Assert.Contains("--fingerprint-schema=9", Fingerprint.Args(new FingerprintOptions { PersonaSchema = 9 }));
+        Assert.Contains("PersonaSchema", Assert.Throws<ArgumentException>(() => Fingerprint.Args(new FingerprintOptions { PersonaSchema = 10 })).Message);
         Assert.Contains("PersonaSchema", Assert.Throws<ArgumentException>(() => Fingerprint.Args(new FingerprintOptions { PersonaSchema = 0 })).Message);
     }
 

@@ -4,7 +4,7 @@ using Xunit;
 namespace Clearcote.Tests;
 
 /// <summary>
-/// SchemaMode: persona schema 8 for a new profile folder, the remembered schema (7 for one made before 0.70.6) for a
+/// SchemaMode: persona schema 9 for a new profile folder, the remembered schema (7 for one made before 0.70.6) for a
 /// known one. Same cases as the Node suite (test/schemamode.test.ts) and the Python suite (tests/test_schemamode.py).
 /// </summary>
 [Collection("Console")]
@@ -42,21 +42,31 @@ public class SchemaModeTests : IDisposable
         => (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(d, NoiseMode.ProfileStateFile)))!;
 
     [Fact]
-    public void NewFolderGets8AndKeepsIt()
+    public void NewFolderGets9AndKeepsIt()
     {
         var d = Fresh();
+        Assert.Equal(9, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
+        Assert.Equal("9", (string?)State(d)["schema"]);
+        ChromeProfile(d);
+        Assert.Equal(9, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
+    }
+
+    [Fact]
+    public void FolderMadeWithSchema8Keeps8()
+    {
+        var d = ChromeProfile(Fresh());
+        File.WriteAllText(Path.Combine(d, NoiseMode.ProfileStateFile), "{\"noise\":\"per-profile\",\"schema\":\"8\"}");
         Assert.Equal(8, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
         Assert.Equal("8", (string?)State(d)["schema"]);
-        ChromeProfile(d);
-        Assert.Equal(8, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
+        Assert.Equal("per-profile", (string?)State(d)["noise"]);
     }
 
     [Fact]
     public void MissingFolderIsCreatedAndRemembered()
     {
         var d = Path.Combine(Fresh(), "new-profile");
-        Assert.Equal(8, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
-        Assert.Equal(8, SchemaMode.Read(d));
+        Assert.Equal(9, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
+        Assert.Equal(9, SchemaMode.Read(d));
     }
 
     [Fact]
@@ -101,7 +111,7 @@ public class SchemaModeTests : IDisposable
     [Fact]
     public void NoFolderIsNewAndPassthroughIsLeftAlone()
     {
-        Assert.Equal(8, SchemaMode.Resolve(null, null, quiet: true, supports: R51));
+        Assert.Equal(9, SchemaMode.Resolve(null, null, quiet: true, supports: R51));
         Assert.Null(SchemaMode.Resolve(null, null, quiet: true, supports: Old));
         var d = Fresh();
         Assert.Null(SchemaMode.Resolve(null, d, passthrough: true, quiet: true, supports: R51));
@@ -115,7 +125,7 @@ public class SchemaModeTests : IDisposable
         NoiseMode.Resolve(null, d, quiet: true, supports: _ => true);
         SchemaMode.Resolve(null, d, quiet: true, supports: R51);
         Assert.Equal("per-profile", (string?)State(d)["noise"]);
-        Assert.Equal("8", (string?)State(d)["schema"]);
+        Assert.Equal("9", (string?)State(d)["schema"]);
         File.WriteAllText(Path.Combine(d, NoiseMode.ProfileStateFile), "{\"noise\":\"per-site\",\"schema\":\"x\"}");
         ChromeProfile(d);
         Assert.Null(SchemaMode.Resolve(null, d, quiet: true, supports: R51));
@@ -128,14 +138,18 @@ public class SchemaModeTests : IDisposable
     {
         var d = Fresh();
         Directory.CreateDirectory(Path.Combine(d, NoiseMode.ProfileStateFile));
-        Assert.Equal(8, SchemaMode.Resolve(null, d, supports: R51));
+        Assert.Equal(9, SchemaMode.Resolve(null, d, supports: R51));
         Assert.Contains("could not remember the persona schema", _err.ToString());
         _err.GetStringBuilder().Clear();
-        Assert.Equal(8, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
+        Assert.Equal(9, SchemaMode.Resolve(null, d, quiet: true, supports: R51));
         Assert.Equal("", _err.ToString());
     }
 
     [Fact]
     public void Schema8IsAcceptedAndPassed()
         => Assert.Contains("--fingerprint-schema=8", Fingerprint.Args(new FingerprintOptions { PersonaSchema = 8 }));
+
+    [Fact]
+    public void Schema9IsAcceptedAndPassed()
+        => Assert.Contains("--fingerprint-schema=9", Fingerprint.Args(new FingerprintOptions { PersonaSchema = 9 }));
 }

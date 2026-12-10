@@ -1,16 +1,18 @@
-"""Persona schema per profile folder: schema 8 for NEW profiles, the schema a profile was made with kept for
+"""Persona schema per profile folder: schema 9 for NEW profiles, the schema a profile was made with kept for
 profiles that already have a history (SDK 0.70.6). Matches sdk/node/src/schemamode.ts and NoiseMode-style
 SchemaMode.cs.
 
-Schema 8 is the persona service's Windows machine model re-weighted on the 2026-11 /audit corpus (screen sizes and
-scaling, RAM, CPU/RAM pairs, touchscreens closer to real Windows machines; gen-156-s8b). The service's default stays
-7, and switching an EXISTING profile would give it a new screen, RAM and touch value on its next launch, so the
-schema is decided once per folder and remembered in ``<user_data_dir>/clearcote.json`` (key ``schema``):
+Schema 9 (SDK 0.72.5) is the persona service's machine model re-weighted on the 2026-12 /audit corpus for Windows,
+macOS and Linux (threads, memory, screens, GPU mix, Linux and Apple Silicon audio rates, macOS versions; gen-156-s9b);
+schema 8 (SDK 0.70.6 to 0.72.4) was the Windows re-weight on the 2026-11 corpus (gen-156-s8b). The service's default
+stays 7, and switching an EXISTING profile would give it a new screen, RAM and touch value on its next launch, so the
+schema is decided once per folder and remembered in ``<user_data_dir>/clearcote.json`` (key ``schema``; a
+folder made by SDK 0.70.6 to 0.72.4 remembers 8 and keeps it):
 
 - ``persona_schema`` set, or ``--fingerprint-schema=N`` in ``args``: used, and remembered for later launches that
   leave it unset.
 - unset, folder remembered: its remembered schema.
-- unset, new folder (missing, empty, or no Chrome data yet: no "Local State", no "Default"): 8 when the engine takes
+- unset, new folder (missing, empty, or no Chrome data yet: no "Local State", no "Default"): 9 when the engine takes
   its persona from the service (156 r51+), else 7; remembered either way.
 - unset, folder with Chrome data but nothing remembered (made before 0.70.6): 7, remembered.
 
@@ -23,7 +25,7 @@ import sys
 
 from ._noisemode import PROFILE_STATE_FILE
 
-NEW_PROFILE_SCHEMA = "8"
+NEW_PROFILE_SCHEMA = "9"  # 8 from SDK 0.70.6 to 0.72.4
 EARLIER_PROFILE_SCHEMA = "7"  # the persona service's default since 2026-10-26
 
 
@@ -82,7 +84,7 @@ def resolve_persona_schema(requested, user_data_dir, exe=None, args=None, passth
         return requested
     if supports is None:
         from ._launchopts import engine_supports_switch
-        # The persona service (156 r51+) is where schema 8 lives; an older engine derives its own identity.
+        # The persona service (156 r51+) is where schemas 8 and 9 live; an older engine derives its own identity.
         supports = lambda e: engine_supports_switch(e, "cc-persona-host-facts")  # noqa: E731
     explicit = _norm(requested) if requested not in (None, "") else None
     pinned = schema_in_args(args)

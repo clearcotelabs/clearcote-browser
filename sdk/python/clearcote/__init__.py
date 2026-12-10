@@ -744,7 +744,7 @@ def _prepare(kwargs):
                                         quiet=quiet, had_chrome_data=noise_dir[1])
         if npp is not None:
             fp["noise_per_profile"] = npp
-        # Persona schema 8 for a new profile folder, the remembered schema for a known one (_schemamode.py).
+        # Persona schema 9 for a new profile folder, the remembered schema for a known one (_schemamode.py).
         ps = resolve_persona_schema(fp.get("persona_schema"), noise_dir[0], exe=exe, args=extra_args,
                                     passthrough=passthrough, quiet=quiet, had_chrome_data=noise_dir[1])
         if ps is not None:

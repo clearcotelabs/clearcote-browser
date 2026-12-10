@@ -1,13 +1,15 @@
-// Persona schema per profile folder: schema 8 for NEW profiles, the schema a profile was made with kept for
+// Persona schema per profile folder: schema 9 for NEW profiles, the schema a profile was made with kept for
 // profiles that already have a history (SDK 0.70.6).
 //
-// Schema 8 is the persona service's Windows machine model re-weighted on the 2026-11 /audit corpus (screen sizes and
-// scaling, RAM, CPU/RAM pairs and touchscreens closer to real Windows machines; gen-156-s8b, 2026-11-23). The service
-// default stays 7, and switching an EXISTING profile would give it a new screen, RAM and touch value on its next
-// launch, so the schema is decided once per folder and remembered in <userDataDir>/clearcote.json (key "schema"):
+// Schema 9 (SDK 0.72.5) is the persona service's machine model re-weighted on the 2026-12 /audit corpus for Windows,
+// macOS and Linux (threads, memory, screens, GPU mix, Linux and Apple Silicon audio rates, macOS versions;
+// gen-156-s9b); schema 8 (SDK 0.70.6 to 0.72.4) was the Windows re-weight on the 2026-11 corpus (gen-156-s8b). The
+// service default stays 7, and switching an EXISTING profile would give it a new screen, RAM and touch value on its
+// next launch, so the schema is decided once per folder and remembered in <userDataDir>/clearcote.json (key "schema";
+// a folder made by SDK 0.70.6 to 0.72.4 remembers 8 and keeps it):
 //   - personaSchema set, or --fingerprint-schema=N in args: used, and remembered for later launches that leave it unset.
 //   - unset, folder remembered: its remembered schema.
-//   - unset, new folder (missing, empty, or no Chrome data yet: no "Local State", no "Default"): 8 when the engine
+//   - unset, new folder (missing, empty, or no Chrome data yet: no "Local State", no "Default"): 9 when the engine
 //     takes its persona from the service (156 r51+), else 7; remembered either way.
 //   - unset, folder with Chrome data but nothing remembered (made before 0.70.6): 7, remembered.
 // A folder on 7 launches exactly as before (no switch is added). Throwaway launches are new by definition. A
@@ -18,7 +20,7 @@ import { join } from "node:path";
 import { engineSupportsSwitch } from "./launchopts.js";
 import { PROFILE_STATE_FILE, hasChromeData } from "./noisemode.js";
 
-export const NEW_PROFILE_SCHEMA = "8";
+export const NEW_PROFILE_SCHEMA = "9";  // 8 from SDK 0.70.6 to 0.72.4
 export const EARLIER_PROFILE_SCHEMA = "7";  // the persona service's default since 2026-10-26
 
 function norm(v: unknown): string | null {
@@ -66,9 +68,9 @@ export function resolvePersonaSchema<T>(
   requested: T | undefined,
   userDataDir: string | null,
   o: { exe?: string; args?: readonly string[]; passthrough?: boolean; quiet?: boolean; supports?: (exe: string | undefined) => boolean } = {},
-): T | 8 | undefined {
+): T | 8 | 9 | undefined {
   if (o.passthrough) return requested;
-  // The persona service (156 r51+) is where schema 8 lives; an older engine derives its own identity.
+  // The persona service (156 r51+) is where schemas 8 and 9 live; an older engine derives its own identity.
   const supports = o.supports ?? ((exe) => engineSupportsSwitch(exe, "cc-persona-host-facts"));
   const explicit = requested === undefined || requested === null || (requested as unknown) === "" ? null : norm(requested);
   const pinned = schemaInArgs(o.args);
@@ -91,5 +93,5 @@ export function resolvePersonaSchema<T>(
   }
   if (explicit) return requested;
   if (pinned || schema === EARLIER_PROFILE_SCHEMA) return undefined;
-  return Number(schema) as 8;
+  return Number(schema) as 8 | 9;
 }

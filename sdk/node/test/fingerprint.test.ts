@@ -105,6 +105,7 @@ describe("fingerprintArgs", () => {
     expect(fingerprintArgs({ personaSchema: 5 })).toContain("--fingerprint-schema=5");
     expect(fingerprintArgs({ personaSchema: 7 })).toContain("--fingerprint-schema=7");
     expect(fingerprintArgs({ personaSchema: 8 })).toContain("--fingerprint-schema=8");
+    expect(fingerprintArgs({ personaSchema: 9 })).toContain("--fingerprint-schema=9");
   });
 
   it("disables farble noise only when fingerprintNoise === false", () => {

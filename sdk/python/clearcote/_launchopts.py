@@ -768,6 +768,8 @@ _ENGINE_OPTION_SWITCHES = (
     ("persona_schema", "7", "cc-persona-host-facts", "persona_schema=7 (engine 156 r51+)"),
     # 8 is drawn by the persona service (gen-156-s8b, 2026-11-23); any engine that takes its persona from it serves it.
     ("persona_schema", "8", "cc-persona-host-facts", "persona_schema=8 (engine 156 r51+)"),
+    # 9 likewise (gen-156-s9b, 2026-12-10).
+    ("persona_schema", "9", "cc-persona-host-facts", "persona_schema=9 (engine 156 r51+)"),
     ("real_gpu_host", None, "fingerprint-gpu-backend-real", "real_gpu_host (engine r19+)"),
 )
 
