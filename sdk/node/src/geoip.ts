@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import extract from "extract-zip";
+import extract from "./unzip.js";
 import maxmind, { type Reader } from "maxmind";
 import { PROXIED_REQUEST_SCHEMES, proxiedRequest, toProxySpec, type ProxySpec } from "./net.js";
 import { warnOnce } from "./warnings.js";

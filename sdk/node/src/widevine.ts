@@ -33,7 +33,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFile
 import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import extract from "extract-zip";
+import extract from "./unzip.js";
 import { acquireInstallLock, renameDir } from "./download.js";
 import { engineSupportsSwitch } from "./launchopts.js";
 import { hostArch } from "./release.js";

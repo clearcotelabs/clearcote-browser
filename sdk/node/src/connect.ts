@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import extract from "extract-zip";
+import extract from "./unzip.js";
 import { defaultCacheRoot, downloadTo, renameDir } from "./download.js";
 
 export interface HelperAsset {
@@ -108,7 +108,7 @@ export async function ensureHelper(opts: { cacheRoot?: string; quiet?: boolean; 
     const out = join(tmp, "x");
     mkdirSync(out);
     if (a.asset.endsWith(".zip")) await extract(file, { dir: out });
-    // tar keeps the runtime's exec bit, which extract-zip/zipfile would not on macOS/Linux.
+    // tar keeps the runtime's exec bit and layout exactly as built (the zip path is for Windows).
     else await promisify(execFile)(tarCommand(), ["-xzf", file, "-C", out]);
     rmSync(file, { force: true });
     writeFileSync(join(out, ".verified"), `${a.sha256}\n`);

@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import extract from "extract-zip";
+import extract from "../src/unzip.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dockerRequested, TEST_ONLY_ASSUME_MACOS } from "../src/docker.js";
 import {

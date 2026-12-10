@@ -23,7 +23,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
-import extract from "extract-zip";
+import extract from "./unzip.js";
 import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
 import { licenseUserAgent, proLookupRoute, withPrimaryFallback } from "./license.js";
 import { ProManifestError, defaultProLauncher, verifyProManifest } from "./promanifest.js";
@@ -1306,7 +1306,7 @@ export const macExtractHooks = {
 
 /**
  * Unpack the macOS zip, which holds a `Chromium.app` bundle. The bundle needs its symlinks
- * (`Versions/Current`, `Resources`, ...) and exec bits; extract-zip keeps neither, so it is unpacked
+ * (`Versions/Current`, `Resources`, ...) and exec bits; a plain zip extraction keeps neither reliably, so it is unpacked
  * with `ditto` (`unzip` if that is missing) and the quarantine attribute cleared: the build is
  * unsigned, and Gatekeeper refuses a quarantined bundle.
  */

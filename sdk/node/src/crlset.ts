@@ -42,7 +42,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import extract from "extract-zip";
+import extract from "./unzip.js";
 import type { BrowserContext, CDPSession } from "playwright-core";
 import { OMAHA_URL, crx3ToZip, omahaRequestBody, omahaUserAgent, parseUpdate, postJson, unsuppressComponentUpdate, withTimeout } from "./widevine.js";
 
