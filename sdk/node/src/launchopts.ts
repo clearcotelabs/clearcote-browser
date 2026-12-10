@@ -306,7 +306,7 @@ export function quicArgs(proxy: PwProxy | undefined, socks5Udp?: boolean, exe?: 
 }
 
 /** PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay; this switch is meant to turn that off, but
- * measured 2026-12-09: on r72 it changed nothing and pages still used HTTP/3; r73 is not measured. --disable-quic does turn QUIC off. The SDK only looks for its name to tell an engine with the relay. */
+ * measured 2026-12-09: on r72 and r73 (12-10, 6 of 6 runs) it changed nothing and pages still used HTTP/3 through the relay. --disable-quic does turn QUIC off. The SDK only looks for its name to tell an engine with the relay. */
 export const QUIC_RELAY_SWITCH = "disable-socks5-udp-quic";
 
 /** Carry WebRTC's UDP through the SOCKS5 proxy with UDP ASSOCIATE (RFC 1928 §7) instead of letting

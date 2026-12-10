@@ -326,7 +326,7 @@ def privacy_sandbox_args():
 
 
 # PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay. The switch is meant to turn that off, but
-# measured 2026-12-09: on r72 it changed nothing and pages still used HTTP/3; r73 is not measured. --disable-quic does turn QUIC off.
+# measured 2026-12-09: on r72 and r73 (12-10, 6 of 6 runs) it changed nothing and pages still used HTTP/3 through the relay. --disable-quic does turn QUIC off.
 QUIC_RELAY_SWITCH = "disable-socks5-udp-quic"
 
 
@@ -342,7 +342,7 @@ def quic_args(proxy, socks5_udp=False, exe=None):
     HTTP/3 sites load over HTTP/3 from the proxy's exit. The proxy resolves the site's name; nothing
     goes around it. To keep h2 there, pass ``args=["--disable-quic"]``: on r72,
     ``--disable-socks5-udp-quic`` itself changed nothing (measured 2026-12-09, pages still used
-    HTTP/3); r73 is not measured yet."""
+    HTTP/3), and on r73 neither (2026-12-10, 6 of 6 runs)."""
     if not (isinstance(proxy, dict) and proxy.get("server")):
         return []
     if socks5_udp is True and _SOCKS5.match((proxy.get("server") or "").strip()) and exe \
