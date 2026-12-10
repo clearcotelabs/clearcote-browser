@@ -364,6 +364,7 @@ public static partial class Clearcote
         DropAutoWebrtcIp(options, prepared.Geo);  // proxy without a UDP relay: no looked-up WebRTC IP
         // LocalProfile = "auto": a captured fingerprint for this host, once the binary is known (ProfileAuto.ApplyAsync).
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
+        TouchMode.Apply(options, userDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, userDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
         SchemaMode.Apply(options, userDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease
@@ -532,6 +533,7 @@ public static partial class Clearcote
         DropAutoWebrtcIp(options, prepared.Geo);  // proxy without a UDP relay: no looked-up WebRTC IP
         // LocalProfile = "auto": a captured fingerprint for this host, once the binary is known (ProfileAuto.ApplyAsync).
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
+        TouchMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
         SchemaMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease

@@ -34,6 +34,7 @@ import { fingerprintArgs, hostPersonaPlatform, isFingerprintPassthrough, splitFi
 import { withRealComputer } from "./realcomputer.js";
 import { resolveNoisePerProfile } from "./noisemode.js";
 import { resolvePersonaSchema } from "./schemamode.js";
+import { resolveNoPersonaTouch } from "./touchmode.js";
 import { applyGeoipMode, directStunEligible, dropAutoWebrtcIp, geoipMode, resolveGeoDetailed, startEgressDriftCheck, GeoipError, type Geo } from "./geoip.js";
 import { defaultColorScheme, engineDecidesColorScheme, installColorSchemeDefault } from "./colorscheme.js";
 import { installHumanize, installHumanizeOnContext, type HumanizeLaunchOptions } from "./humanize.js";
@@ -1373,6 +1374,9 @@ async function launchLocalPersistentContextNow(
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
+  // No touch screen on a new profile folder that claims Windows (./touchmode.ts); asked before the noise mode and the
+  // schema are remembered, which would make the folder look known.
+  if (resolveNoPersonaTouch(fingerprint as Record<string, unknown>, userDataDir, { args, quiet })) fingerprint.maxTouchPoints = 0;
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, userDataDir,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
@@ -1744,6 +1748,9 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
+  // No touch screen on a new profile folder that claims Windows (./touchmode.ts); asked before the noise mode and the
+  // schema are remembered, which would make the folder look known.
+  if (resolveNoPersonaTouch(fingerprint as Record<string, unknown>, uddOption ?? null, { args: userArgs, quiet })) fingerprint.maxTouchPoints = 0;
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, uddOption ?? null,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });

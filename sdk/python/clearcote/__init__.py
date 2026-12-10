@@ -113,6 +113,7 @@ from ._crlset import apply_crlset_launch, fetch_crlset, install_crlset
 from ._autofillpref import apply_autofill_prefs
 from ._noisemode import has_chrome_data, resolve_noise_per_profile
 from ._schemamode import resolve_persona_schema
+from ._touchmode import resolve_no_persona_touch
 from . import _offline
 from ._offline import OfflineKeyError
 from ._license import (
@@ -742,6 +743,10 @@ def _prepare(kwargs):
     # it); a caller that does not say leaves the option as given.
     noise_dir = kwargs.pop("_cc_noise_dir", _NO_NOISE_DIR)
     if noise_dir is not _NO_NOISE_DIR:
+        # No touch screen on a new profile folder that claims Windows (_touchmode.py); asked before the noise mode
+        # and the schema are remembered, which would make the folder look known.
+        if resolve_no_persona_touch(fp, noise_dir[0], args=extra_args, quiet=quiet, had_chrome_data=noise_dir[1]):
+            fp["max_touch_points"] = 0
         npp = resolve_noise_per_profile(fp.get("noise_per_profile"), noise_dir[0], exe=exe, passthrough=passthrough,
                                         quiet=quiet, had_chrome_data=noise_dir[1])
         if npp is not None:
