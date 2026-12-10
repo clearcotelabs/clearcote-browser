@@ -40,11 +40,21 @@ def merge_feature_flags(args):
     into a single flag (order-preserving, de-duped) so defaults from different layers + the user's
     own flags coexist."""
     enabled, disabled, rest = [], [], []
+    # --enable-blink-features / --disable-blink-features have the same last-one-wins rule.
+    blink_on, blink_off = [], []
+
+    def _names(a):
+        return [f.strip() for f in a.split("=", 1)[1].split(",") if f.strip()]
+
     for a in args:
         if a.startswith("--enable-features="):
-            enabled += [f for f in a.split("=", 1)[1].split(",") if f]
+            enabled += _names(a)
         elif a.startswith("--disable-features="):
-            disabled += [f for f in a.split("=", 1)[1].split(",") if f]
+            disabled += _names(a)
+        elif a.startswith("--enable-blink-features="):
+            blink_on += _names(a)
+        elif a.startswith("--disable-blink-features="):
+            blink_off += _names(a)
         else:
             rest.append(a)
 
@@ -60,6 +70,10 @@ def merge_feature_flags(args):
         rest.append("--enable-features=" + ",".join(_dedupe(enabled)))
     if disabled:
         rest.append("--disable-features=" + ",".join(_dedupe(disabled)))
+    if blink_on:
+        rest.append("--enable-blink-features=" + ",".join(_dedupe(blink_on)))
+    if blink_off:
+        rest.append("--disable-blink-features=" + ",".join(_dedupe(blink_off)))
     return rest
 
 
@@ -260,12 +274,60 @@ def chrome_seed_args(user_args=()):
     return ["--disable-features=" + ",".join(off)] if off else []
 
 
+#: Web features Google's servers switch ON in Chrome after its first session, which a build that
+#: never fetches a seed keeps off. Measured 2026-12-10 on genuine Chrome 159.0.8154.59 on Windows: a
+#: brand-new profile has 71 navigator properties and no navigator.globalPrivacyControl; after the seed
+#: and a restart, 7 of 7 profiles had 72 and globalPrivacyControl === false. r73 with this switch
+#: equalled that Chrome name for name. Chrome 158 was split, and macOS / Linux Chrome are not measured
+#: yet, so it goes out only for an engine of 159+ with a Windows claim.
+CHROME_SEED_ENABLED_BLINK_FEATURES = ("GlobalPrivacyControl",)
+CHROME_SEED_ENABLED_MIN_MAJOR = 159
+CHROME_SEED_ENABLED_PLATFORMS = ("windows",)
+
+
+def engine_major_from_exe(exe):
+    """The Chromium major of the engine at ``exe``, or None when it cannot be told: a Windows build
+    keeps ``<version>.manifest`` (or a ``<version>`` folder) next to chrome.exe; otherwise the SDK's
+    cache folder names it (``pro-159.0.8154.59-r73``)."""
+    if not exe:
+        return None
+    try:
+        for n in os.listdir(os.path.dirname(exe)):
+            m = re.match(r"^(\d{2,3})\.\d+\.\d+\.\d+(?:\.manifest)?$", n)
+            if m:
+                return int(m.group(1))
+    except OSError:
+        pass
+    m = re.search(r"(?:^|[\\/])pro-(\d{2,3})\.\d+\.\d+\.\d+", str(exe))
+    return int(m.group(1)) if m else None
+
+
+def chrome_seed_enable_args(engine_major, platform, user_args=()):
+    """``--enable-blink-features`` for :data:`CHROME_SEED_ENABLED_BLINK_FEATURES`: only with a known
+    engine of 159 or newer and a claimed platform measured for it. A feature the caller's own args
+    name, in ``--enable-blink-features`` or ``--disable-blink-features``, is left to them."""
+    if not engine_major or engine_major < CHROME_SEED_ENABLED_MIN_MAJOR:
+        return []
+    if not platform or str(platform).lower() not in CHROME_SEED_ENABLED_PLATFORMS:
+        return []
+    named = set()
+    for a in user_args or ():
+        if isinstance(a, str):
+            m = re.match(r"^--(?:enable|disable)-blink-features=(.*)$", a)
+            if m:
+                named.update(f.strip() for f in m.group(1).split(","))
+    on = [f for f in CHROME_SEED_ENABLED_BLINK_FEATURES if f not in named]
+    return ["--enable-blink-features=" + ",".join(on)] if on else []
+
+
 def privacy_sandbox_args():
     """Disable Privacy Sandbox + intrusive APIs (runtime, no rebuild)."""
     return ["--disable-features=" + ",".join(PRIVACY_SANDBOX_FEATURES)]
 
 
-QUIC_RELAY_SWITCH = "disable-socks5-udp-quic"  # PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay
+# PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay. The switch is meant to turn that off, but
+# measured 2026-12-09: on r72 it changed nothing and pages still used HTTP/3; r73 is not measured. --disable-quic does turn QUIC off.
+QUIC_RELAY_SWITCH = "disable-socks5-udp-quic"
 
 
 def quic_args(proxy, socks5_udp=False, exe=None):
@@ -278,7 +340,9 @@ def quic_args(proxy, socks5_udp=False, exe=None):
     Exception (PRO r54+): with ``socks5_udp=True`` and a ``socks5://`` proxy, an engine that carries
     QUIC through the proxy's UDP relay (it implements ``--disable-socks5-udp-quic``) keeps QUIC on, so
     HTTP/3 sites load over HTTP/3 from the proxy's exit. The proxy resolves the site's name; nothing
-    goes around it. Pass ``args=["--disable-socks5-udp-quic"]`` to keep h2 there."""
+    goes around it. To keep h2 there, pass ``args=["--disable-quic"]``: on r72,
+    ``--disable-socks5-udp-quic`` itself changed nothing (measured 2026-12-09, pages still used
+    HTTP/3); r73 is not measured yet."""
     if not (isinstance(proxy, dict) and proxy.get("server")):
         return []
     if socks5_udp is True and _SOCKS5.match((proxy.get("server") or "").strip()) and exe \

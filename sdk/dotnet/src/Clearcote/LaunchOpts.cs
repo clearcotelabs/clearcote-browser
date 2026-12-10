@@ -53,6 +53,54 @@ public static class LaunchOpts
         return off.Count > 0 ? new List<string> { $"--disable-features={string.Join(",", off)}" } : new List<string>();
     }
 
+    /// Web features Google's servers switch ON in Chrome after its first session, which a build that
+    /// never fetches a seed keeps off. Measured 2026-12-10 on genuine Chrome 159.0.8154.59 on Windows: a
+    /// brand-new profile has 71 navigator properties and no navigator.globalPrivacyControl; after the seed
+    /// and a restart, 7 of 7 profiles had 72 and globalPrivacyControl === false. r73 with this switch
+    /// equalled that Chrome name for name. Chrome 158 was split, and macOS / Linux Chrome are not
+    /// measured yet, so it goes out only for an engine of 159+ with a Windows claim.
+    public static readonly string[] ChromeSeedEnabledBlinkFeatures = { "GlobalPrivacyControl" };
+    public const int ChromeSeedEnabledMinMajor = 159;
+    public static readonly string[] ChromeSeedEnabledPlatforms = { "windows" };
+
+    /// The Chromium major of the engine at <paramref name="exe"/>, or null when it cannot be told: a
+    /// Windows build keeps <c>&lt;version&gt;.manifest</c> (or a <c>&lt;version&gt;</c> folder) next to
+    /// chrome.exe; otherwise the SDK's cache folder names it (<c>pro-159.0.8154.59-r73</c>).
+    public static int? EngineMajorFromExe(string? exe)
+    {
+        if (string.IsNullOrEmpty(exe)) return null;
+        try
+        {
+            var dir = System.IO.Path.GetDirectoryName(exe);
+            if (dir is not null && System.IO.Directory.Exists(dir))
+                foreach (var full in System.IO.Directory.EnumerateFileSystemEntries(dir))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(System.IO.Path.GetFileName(full), @"^(\d{2,3})\.\d+\.\d+\.\d+(?:\.manifest)?$");
+                    if (m.Success) return int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+        }
+        catch (Exception) { /* fall through to the path */ }
+        var p = System.Text.RegularExpressions.Regex.Match(exe, @"(?:^|[\\/])pro-(\d{2,3})\.\d+\.\d+\.\d+");
+        return p.Success ? int.Parse(p.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <c>--enable-blink-features</c> for <see cref="ChromeSeedEnabledBlinkFeatures"/>: only with a known
+    /// engine of 159 or newer and a claimed platform measured for it. A feature the caller's own args name,
+    /// in <c>--enable-blink-features</c> or <c>--disable-blink-features</c>, is left to them.
+    public static List<string> ChromeSeedEnableArgs(int? engineMajor, string? platform, IEnumerable<string>? userArgs = null)
+    {
+        if (engineMajor is null || engineMajor < ChromeSeedEnabledMinMajor) return new List<string>();
+        if (platform is null || !ChromeSeedEnabledPlatforms.Contains(platform.ToLowerInvariant())) return new List<string>();
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var a in userArgs ?? Array.Empty<string>())
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(a, "^--(?:enable|disable)-blink-features=(.*)$");
+            if (m.Success) foreach (var f in m.Groups[1].Value.Split(',')) named.Add(f.Trim());
+        }
+        var on = ChromeSeedEnabledBlinkFeatures.Where(f => !named.Contains(f)).ToList();
+        return on.Count > 0 ? new List<string> { $"--enable-blink-features={string.Join(",", on)}" } : new List<string>();
+    }
+
     public static List<string> PrivacySandboxArgs()
         => new() { $"--disable-features={string.Join(",", PrivacySandboxFeatures)}" };
 
@@ -195,21 +243,28 @@ public static class LaunchOpts
     {
         var enabled = new List<string>();
         var disabled = new List<string>();
+        // --enable-blink-features / --disable-blink-features have the same last-one-wins rule.
+        var blinkOn = new List<string>();
+        var blinkOff = new List<string>();
         var rest = new List<string>();
+        static IEnumerable<string> Names(string s) => s.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0);
         foreach (var a in args)
         {
-            if (a.StartsWith("--enable-features="))
-                enabled.AddRange(a["--enable-features=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries));
-            else if (a.StartsWith("--disable-features="))
-                disabled.AddRange(a["--disable-features=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries));
+            if (a.StartsWith("--enable-features=")) enabled.AddRange(Names(a["--enable-features=".Length..]));
+            else if (a.StartsWith("--disable-features=")) disabled.AddRange(Names(a["--disable-features=".Length..]));
+            else if (a.StartsWith("--enable-blink-features=")) blinkOn.AddRange(Names(a["--enable-blink-features=".Length..]));
+            else if (a.StartsWith("--disable-blink-features=")) blinkOff.AddRange(Names(a["--disable-blink-features=".Length..]));
             else rest.Add(a);
         }
         if (enabled.Count > 0) rest.Add($"--enable-features={string.Join(",", enabled.Distinct())}");
         if (disabled.Count > 0) rest.Add($"--disable-features={string.Join(",", disabled.Distinct())}");
+        if (blinkOn.Count > 0) rest.Add($"--enable-blink-features={string.Join(",", blinkOn.Distinct())}");
+        if (blinkOff.Count > 0) rest.Add($"--disable-blink-features={string.Join(",", blinkOff.Distinct())}");
         return rest;
     }
 
-    /// PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay; this switch turns that off.
+    /// PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay; this switch is meant to turn that off, but
+    /// measured 2026-12-09: on r72 it changed nothing and pages still used HTTP/3; r73 is not measured. --disable-quic does turn QUIC off. The SDK only looks for its name to tell an engine with the relay.
     public const string QuicRelaySwitch = "disable-socks5-udp-quic";
 
     /// Disable QUIC/HTTP-3 when a proxy is set (a SOCKS5/HTTP proxy carries only TCP; no UDP around it).

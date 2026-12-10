@@ -76,6 +76,8 @@ from ._launchopts import (  # noqa: F401  (web_bluetooth_args re-exported for te
     playwright_feature_override_args,
     privacy_sandbox_args,
     chrome_seed_args,
+    chrome_seed_enable_args,
+    engine_major_from_exe,
     quic_args,
     relay_proxy_by_ip,
     socks5_udp_args,
@@ -811,6 +813,8 @@ def _prepare(kwargs):
     # What Google's servers switch off in every Chrome after its first session.
     # See CHROME_SEED_DISABLED_FEATURES.
     base += chrome_seed_args(user)
+    # ... and what they switch on (Chrome 159+, Windows claim): navigator.globalPrivacyControl.
+    base += chrome_seed_enable_args(engine_major_from_exe(exe), persona_platform(fp), user)
     if disable_privacy_sandbox:
         base += privacy_sandbox_args()
     # default WebRTC to leak-proof unless the user wired a webrtc_ip / policy themselves

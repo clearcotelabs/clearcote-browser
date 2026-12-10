@@ -45,14 +45,22 @@ export function mergeFeatureFlags(args: string[]): string[] {
   const enabled: string[] = [];
   const disabled: string[] = [];
   const rest: string[] = [];
+  // --enable-blink-features / --disable-blink-features have the same last-one-wins rule.
+  const blinkOn: string[] = [];
+  const blinkOff: string[] = [];
+  const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
   for (const a of args) {
-    if (a.startsWith("--enable-features=")) enabled.push(...a.slice(18).split(",").filter(Boolean));
-    else if (a.startsWith("--disable-features=")) disabled.push(...a.slice(19).split(",").filter(Boolean));
+    if (a.startsWith("--enable-features=")) enabled.push(...list(a.slice(18)));
+    else if (a.startsWith("--disable-features=")) disabled.push(...list(a.slice(19)));
+    else if (a.startsWith("--enable-blink-features=")) blinkOn.push(...list(a.slice(24)));
+    else if (a.startsWith("--disable-blink-features=")) blinkOff.push(...list(a.slice(25)));
     else rest.push(a);
   }
   const dedupe = (xs: string[]) => [...new Set(xs)];
   if (enabled.length) rest.push(`--enable-features=${dedupe(enabled).join(",")}`);
   if (disabled.length) rest.push(`--disable-features=${dedupe(disabled).join(",")}`);
+  if (blinkOn.length) rest.push(`--enable-blink-features=${dedupe(blinkOn).join(",")}`);
+  if (blinkOff.length) rest.push(`--disable-blink-features=${dedupe(blinkOff).join(",")}`);
   return rest;
 }
 
@@ -234,6 +242,52 @@ export function chromeSeedArgs(userArgs: readonly string[] = []): string[] {
   return off.length ? [`--disable-features=${off.join(",")}`] : [];
 }
 
+/**
+ * Web features Google's servers switch ON in Chrome after its first session, which a build that never fetches a seed
+ * keeps off. Measured 2026-12-10 on genuine Chrome 159.0.8154.59 on Windows: a brand-new profile has 71 navigator
+ * properties and no navigator.globalPrivacyControl; after the seed and a restart, 7 of 7 profiles had 72 and
+ * globalPrivacyControl === false. r73 with this switch equalled that Chrome name for name (navigator 72, window 1242,
+ * Document 250, permissions-policy features 79). Chrome 158 was split, and macOS / Linux Chrome are not measured yet,
+ * so it goes out only for an engine of 159+ with a Windows claim. The profile manager's CHROME_SEED_ENABLED_BLINK_FEATURES.
+ */
+export const CHROME_SEED_ENABLED_BLINK_FEATURES = ["GlobalPrivacyControl"] as const;
+export const CHROME_SEED_ENABLED_MIN_MAJOR = 159;
+export const CHROME_SEED_ENABLED_PLATFORMS: readonly string[] = ["windows"];
+
+/**
+ * The Chromium major of the engine at `exe`, or undefined when it cannot be told. A Windows build keeps
+ * `<version>.manifest` (or a `<version>` folder, as Chrome does) next to chrome.exe; otherwise the SDK's own cache
+ * folder names the version (`pro-159.0.8154.59-r73`, `v0.1.0-pre.26` has none).
+ */
+export function engineMajorFromExe(exe: string | undefined): number | undefined {
+  if (!exe) return undefined;
+  try {
+    for (const n of readdirSync(dirname(exe))) {
+      const m = /^(\d{2,3})\.\d+\.\d+\.\d+(?:\.manifest)?$/.exec(n);
+      if (m) return Number(m[1]);
+    }
+  } catch {
+    /* fall through to the path */
+  }
+  const m = /(?:^|[\\/])pro-(\d{2,3})\.\d+\.\d+\.\d+/.exec(exe);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** `--enable-blink-features` for {@link CHROME_SEED_ENABLED_BLINK_FEATURES}: only with a known engine of 159 or newer
+ * and a claimed platform measured for it. A feature the caller's own args name, in `--enable-blink-features` or
+ * `--disable-blink-features`, is left to them. */
+export function chromeSeedEnableArgs(engineMajor: number | undefined, platform: string | undefined, userArgs: readonly string[] = []): string[] {
+  if (!engineMajor || engineMajor < CHROME_SEED_ENABLED_MIN_MAJOR) return [];
+  if (!platform || !CHROME_SEED_ENABLED_PLATFORMS.includes(platform.toLowerCase())) return [];
+  const named = new Set<string>();
+  for (const a of userArgs) {
+    const m = /^--(?:enable|disable)-blink-features=(.*)$/.exec(a);
+    if (m) for (const f of m[1].split(",")) named.add(f.trim());
+  }
+  const on = CHROME_SEED_ENABLED_BLINK_FEATURES.filter((f) => !named.has(f));
+  return on.length ? [`--enable-blink-features=${on.join(",")}`] : [];
+}
+
 /** Disable Privacy Sandbox + intrusive APIs (runtime, no rebuild). */
 export function privacySandboxArgs(): string[] {
   return [`--disable-features=${PRIVACY_SANDBOX_FEATURES.join(",")}`];
@@ -251,7 +305,8 @@ export function quicArgs(proxy: PwProxy | undefined, socks5Udp?: boolean, exe?: 
   return ["--disable-quic"];
 }
 
-/** PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay; this switch turns that off. */
+/** PRO r54+: the engine carries HTTP/3 through the SOCKS5 UDP relay; this switch is meant to turn that off, but
+ * measured 2026-12-09: on r72 it changed nothing and pages still used HTTP/3; r73 is not measured. --disable-quic does turn QUIC off. The SDK only looks for its name to tell an engine with the relay. */
 export const QUIC_RELAY_SWITCH = "disable-socks5-udp-quic";
 
 /** Carry WebRTC's UDP through the SOCKS5 proxy with UDP ASSOCIATE (RFC 1928 §7) instead of letting

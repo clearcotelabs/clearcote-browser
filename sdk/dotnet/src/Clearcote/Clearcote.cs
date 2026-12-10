@@ -798,6 +798,12 @@ public static partial class Clearcote
         if (extra is { ViaPlaywright: true }) baseList.AddRange(LaunchOpts.PlaywrightFeatureOverrideArgs(extra.IgnoreDefaultArgs));
         // What Google's servers switch off in every Chrome after its first session.
         baseList.AddRange(LaunchOpts.ChromeSeedArgs(userArgs));
+        // ... and what they switch on (Chrome 159+, Windows claim): navigator.globalPrivacyControl. A
+        // pass-through launch (no --fingerprint-platform) is this computer's own OS.
+        baseList.AddRange(LaunchOpts.ChromeSeedEnableArgs(
+            LaunchOpts.EngineMajorFromExe(extra?.Exe),
+            fpArgs.Find(a => a.StartsWith(platFlag, System.StringComparison.Ordinal))?[platFlag.Length..] ?? Fingerprint.HostPlatform,
+            userArgs));
         if (disablePrivacySandbox == true) baseList.AddRange(LaunchOpts.PrivacySandboxArgs());
         baseList.AddRange(LaunchOpts.WebrtcDefaultDenyArgs(baseList.Concat(userArgs), webrtcIp));
         if (extra is not null)

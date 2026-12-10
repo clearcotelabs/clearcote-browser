@@ -30,7 +30,7 @@ import type {
 } from "playwright-core";
 import { makeRecoveredCopy, recoveredExe, removeFailedLaunchDirs } from "./winlaunch.js";
 import { checkInstall, ensureBinary, ensureRunnableHere, ensureVersion, proEnsureBinary, resolvedEngineVersion, resolveReleaseChannel, warmFiles, type DownloadOptions } from "./download.js";
-import { fingerprintArgs, isFingerprintPassthrough, splitFingerprintOptions, withoutCallerRepeats, type FingerprintOptions } from "./fingerprint.js";
+import { fingerprintArgs, hostPersonaPlatform, isFingerprintPassthrough, splitFingerprintOptions, withoutCallerRepeats, type FingerprintOptions } from "./fingerprint.js";
 import { withRealComputer } from "./realcomputer.js";
 import { resolveNoisePerProfile } from "./noisemode.js";
 import { resolvePersonaSchema } from "./schemamode.js";
@@ -57,6 +57,8 @@ import {
   playwrightFeatureOverrideArgs,
   privacySandboxArgs,
   chromeSeedArgs,
+  chromeSeedEnableArgs,
+  engineMajorFromExe,
   quicArgs,
   relayProxyByIp,
   socks5UdpArgs,
@@ -612,6 +614,13 @@ function assembleArgs(
   }
   // What Google's servers switch off in every Chrome after its first session. See CHROME_SEED_DISABLED_FEATURES.
   base.push(...chromeSeedArgs(userArgs));
+  // ... and what they switch on (Chrome 159+, Windows claim): navigator.globalPrivacyControl. A pass-through launch
+  // (no --fingerprint-platform) is this computer's own OS.
+  base.push(...chromeSeedEnableArgs(
+    engineMajorFromExe(extra?.exe),
+    fpArgs.find((a) => a.startsWith("--fingerprint-platform="))?.slice("--fingerprint-platform=".length) ??
+      hostPersonaPlatform(),
+    userArgs));
   if (disablePrivacySandbox === true) base.push(...privacySandboxArgs());
   base.push(...webrtcDefaultDenyArgs([...base, ...userArgs], webrtcIp));
   if (extra) {
