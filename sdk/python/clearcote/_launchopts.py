@@ -1362,6 +1362,30 @@ def serve_needs_no_sandbox(platform=None, uid=None, args=()):
     return str(platform).startswith("linux") and uid == 0 and "--no-sandbox" not in (args or ())
 
 
+#: What Chromium prints when its Linux sandbox cannot start: the setuid helper is not root-owned
+#: 4755 ("The SUID sandbox helper binary was found, but is not configured correctly"), there is no
+#: sandbox at all ("No usable sandbox!"), or the namespace sandbox was refused ("Failed to move to
+#: new namespace", "unshare(CLONE_NEWUSER)" errors).
+_SANDBOX_FAILURE = re.compile(r"sandbox|namespace", re.IGNORECASE)
+
+
+def serve_sandbox_retry(platform=None, args=(), stderr_tail=""):
+    """True when a served browser that EXITED before its CDP endpoint came up should get one more
+    start with --no-sandbox: Linux, the caller did not pass --no-sandbox, and the browser's last
+    output names Chromium's sandbox.
+
+    serve_needs_no_sandbox covers root. A normal user hits the same wall where the namespace
+    sandbox cannot start and the setuid helper next to a user-space download is not root-owned
+    4755: in Docker under the default seccomp profile (the Hermes Agent image runs as user
+    ``hermes``), or on a host with unprivileged user namespaces switched off (Ubuntu 24's AppArmor
+    rule). Chromium aborts at once, and serve() used to report a timeout. Only a failed start is
+    retried, so a host where the sandbox works keeps it, Clearcote's own Docker image with its
+    seccomp profile among them."""
+    platform = sys.platform if platform is None else platform
+    return (str(platform).startswith("linux") and "--no-sandbox" not in (args or ())
+            and bool(_SANDBOX_FAILURE.search(stderr_tail or "")))
+
+
 def serve_infobar_args(headless, args=()):
     """The switch that keeps the engine's "unsupported command-line flag" warning bar off a served
     browser.

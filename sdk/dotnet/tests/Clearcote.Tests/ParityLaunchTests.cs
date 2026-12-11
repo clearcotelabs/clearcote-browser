@@ -621,6 +621,31 @@ public class ParityLaunchTests : IDisposable
         if (!Native.IsWindows) Assert.NotNull(LaunchOpts.EffectiveUid());
     }
 
+    [Fact]
+    public void ServeSandboxRetry_OnlyWhenLinuxSaysTheSandboxFailed()
+    {
+        const string suid = "The SUID sandbox helper binary was found, but is not configured correctly.";
+        var none = Array.Empty<string>();
+        Assert.True(LaunchOpts.ServeSandboxRetry("linux", none, suid));
+        Assert.True(LaunchOpts.ServeSandboxRetry("linux", none, "No usable sandbox! Update your kernel"));
+        Assert.True(LaunchOpts.ServeSandboxRetry("linux", none, "Failed to move to new namespace: errno = 1"));
+        Assert.False(LaunchOpts.ServeSandboxRetry("linux", none, "error while loading shared libraries: libnss3.so"));
+        Assert.False(LaunchOpts.ServeSandboxRetry("linux", none, ""));
+        Assert.False(LaunchOpts.ServeSandboxRetry("linux", new[] { "--no-sandbox" }, suid));
+        Assert.False(LaunchOpts.ServeSandboxRetry("windows", none, suid));
+        Assert.False(LaunchOpts.ServeSandboxRetry("macos", none, suid));
+    }
+
+    [Fact]
+    public void ServeExitMessage_NamesTheExitAndTheLastLines()
+    {
+        var msg = ServeStderrTail.ExitMessage(1, "127.0.0.1", 9222, "a\nb\nchrome: libnss3.so");
+        Assert.Contains("exited with code 1", msg);
+        Assert.EndsWith("libnss3.so", msg);
+        Assert.DoesNotContain("did not come up", msg);
+        Assert.EndsWith("(it printed nothing)", ServeStderrTail.ExitMessage(1, "127.0.0.1", 9222, ""));
+    }
+
     // ── serve: the "unsupported command-line flag" infobar ───────────────────
 
     [Fact]

@@ -19,6 +19,8 @@ const stub = vi.hoisted(() => ({
   savedProfileDir: ((prev) => { process.env.CLEARCOTE_PROFILE_DIR = `${process.cwd()}/.no-saved-profiles`; return prev; })(process.env.CLEARCOTE_PROFILE_DIR),
   launches: [] as Array<{ kind: "persistent" | "incognito"; userDataDir?: string; opts: Record<string, unknown> }>,
   spawns: [] as string[][],
+  // Browser starts that exit at once, in order: the stderr each one prints (the rest start and run).
+  exits: [] as string[],
   fontDirs: [] as unknown[],  // the fontDirs argument of every fontLaunchEnv call
   failLaunch: null as Error | null,
   // The stand-in browser: what it leaves in its profile at launch, and what it does while it shuts down.
@@ -76,12 +78,20 @@ vi.mock("playwright-core", async (importOriginal) => {
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
   return {
     ...actual,
     spawn: (_cmd: string, args: string[]) => {
       stub.spawns.push(args);
       const p = new EventEmitter() as EventEmitter & Record<string, unknown>;
       p.exitCode = null;
+      const dies = stub.exits.shift();
+      if (dies !== undefined) {
+        const stderr = new PassThrough();
+        stderr.end(dies);
+        p.stderr = stderr;
+        p.exitCode = 1;
+      }
       p.killed = false;
       p.pid = 4242;
       p.kill = () => { p.killed = true; return true; };
@@ -158,6 +168,7 @@ beforeEach(() => {
   for (const k of ["CLEARCOTE_LICENSE_KEY", "CLEARCOTE_BINARY", "CLEARCOTE_BROWSER_VERSION"]) delete process.env[k];
   stub.launches.length = 0;
   stub.spawns.length = 0;
+  stub.exits.length = 0;
   stub.fontDirs.length = 0;
   stub.failLaunch = null;
   stub.browser.onLaunch = null;
@@ -523,6 +534,41 @@ describe("serve() proxy switches", () => {
       await close();
     }
   });
+});
+
+describe("serve(): a browser that dies before its endpoint is up", () => {
+  const SUID_ABORT = "[61:61:FATAL:setuid_sandbox_host.cc(166)] The SUID sandbox helper binary was found, but is not configured correctly.";
+
+  it("reports the exit and the browser's last words instead of a timeout", async () => {
+    stub.exits.push("chrome: error while loading shared libraries: libnss3.so");
+    const { port, close } = await fakeCdpEndpoint();
+    try {
+      const err = await serve({ ...base(), port, readyTimeoutMs: 5000 }).then(() => null, (e: Error) => e);
+      expect(err?.message).toMatch(/exited with code 1/);
+      expect(err?.message).toMatch(/libnss3\.so/);
+      expect(err?.message).not.toMatch(/did not come up/);
+      expect(stub.spawns).toHaveLength(1);  // not a sandbox failure: no second start
+    } finally {
+      await close();
+    }
+  });
+
+  // The retry is Linux-only; a root runner gets --no-sandbox up front and never needs it.
+  it.runIf(process.platform === "linux" && process.getuid?.() !== 0)(
+    "starts once more with --no-sandbox when Chromium's sandbox cannot start", async () => {
+      stub.exits.push(SUID_ABORT);
+      const { port, close } = await fakeCdpEndpoint();
+      try {
+        const srv = await serve({ ...base(), headless: true, port, readyTimeoutMs: 5000 });
+        expect(stub.spawns).toHaveLength(2);
+        expect(stub.spawns[0]).not.toContain("--no-sandbox");
+        expect(stub.spawns[1].filter((a) => a === "--no-sandbox")).toHaveLength(1);
+        expect(stub.spawns[1].filter((a) => a === "--disable-infobars")).toHaveLength(1);
+        await srv.close();
+      } finally {
+        await close();
+      }
+    });
 });
 
 describe("serve(): the unsupported-flag infobar", () => {
