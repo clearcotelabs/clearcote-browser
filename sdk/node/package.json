@@ -34,6 +34,7 @@
   "dependencies": {
     "maxmind": "^4.3.0",
     "playwright-core": "^1.49.0",
+    "xz-decompress": "^0.2.3",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {

@@ -24,6 +24,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import extract from "./unzip.js";
+import { extractTarXz } from "./untarxz.js";
 import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
 import { licenseUserAgent, proLookupRoute, withPrimaryFallback } from "./license.js";
 import { ProManifestError, defaultProLauncher, verifyProManifest } from "./promanifest.js";
@@ -1223,9 +1224,10 @@ async function installInto(
   const incoming = path.join(tmp, "browser");
   mkdirSync(incoming, { recursive: true });
   if (rel.asset.endsWith(".tar.xz") || rel.archive === "tar.xz") {
-    // Node has no stdlib xz; the system `tar` (always present on Linux) auto-detects .xz. Async, so the
-    // lock's heartbeat keeps running during a long extraction.
-    await promisify(execFile)("tar", ["-xf", zipPath, "-C", incoming]);
+    // Node has no stdlib xz. The system `tar` auto-detects .xz but needs an `xz` program, which slim images
+    // (Debian/Ubuntu -slim, OpenClaw's Gateway image) leave out: then unpack in-process (./untarxz.ts).
+    // Both are async, so the lock's heartbeat keeps running during a long extraction.
+    await unpackTarXz(zipPath, incoming, opts.quiet);
   } else if (process.platform === "darwin") {
     await extractMacBundle(rel.asset, zipPath, incoming);
   } else {
@@ -2259,4 +2261,34 @@ export function listCachedBuilds(cacheDir: string = defaultCacheRoot()): Array<{
     out.push({ tag: e.name, path: exe, mtime: statSync(base).mtimeMs });
   }
   return out.sort((a, b) => b.mtime - a.mtime).map(({ tag, path: p }) => ({ tag, path: p }));
+}
+
+/** Test seam: the system `tar` run for a `.tar.xz` (replaced in tests to act as an image without `xz`). */
+export const tarXzRunner = {
+  run: (archive: string, dest: string): Promise<unknown> => promisify(execFile)("tar", ["-xf", archive, "-C", dest]),
+};
+
+/**
+ * Unpack a `.tar.xz` with the system `tar`, falling back to the in-process decoder when that fails (no `xz`
+ * program, or no `tar` at all). The fallback starts from an empty folder, so a half-written tree from the
+ * failed `tar` never mixes in.
+ */
+export async function unpackTarXz(archive: string, dest: string, quiet?: boolean): Promise<void> {
+  try {
+    await tarXzRunner.run(archive, dest);
+    return;
+  } catch (err) {
+    const why = String((err as { stderr?: string }).stderr || (err as Error).message || err).trim().split("\n")[0];
+    log(quiet, `system tar could not unpack the archive (${why.slice(0, 160)}); unpacking it in-process`);
+  }
+  await rm(dest, { recursive: true, force: true });
+  mkdirSync(dest, { recursive: true });
+  try {
+    await extractTarXz(archive, dest);
+  } catch (err) {
+    throw new Error(
+      `Clearcote could not unpack ${path.basename(archive)}: ${(err as Error).message}. ` +
+      "Installing xz-utils (for example apt-get install xz-utils) lets the system tar do it instead.",
+    );
+  }
 }
