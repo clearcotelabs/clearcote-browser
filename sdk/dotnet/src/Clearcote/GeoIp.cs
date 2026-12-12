@@ -167,6 +167,16 @@ public static class GeoIp
     private static Reader? _reader;
     private static string? _readerPath;
 
+    /// Open the database so that a refreshed download can still replace the file (a rename over it).
+    ///
+    /// FileAccessMode.Memory is not ordinary memory on Linux: MaxMind.Db copies the file into an anonymous
+    /// MemoryMappedFile, which .NET puts in /dev/shm. Docker gives a container 64 MB there and the database is
+    /// ~124 MB, so the copy ended the whole process with SIGBUS (exit 135, nothing to catch). Mapping the cached
+    /// file itself needs no /dev/shm, and a rename leaves an open mapping on the old file. Windows refuses to
+    /// replace a mapped file, so it keeps the private copy (backed by the page file there).
+    internal static Reader OpenReader(string path)
+        => new(path, OperatingSystem.IsWindows() ? FileAccessMode.Memory : FileAccessMode.MemoryMapped);
+
     private static object? Field(Dictionary<string, object> rec, string a, string b)
         => rec.TryGetValue(a, out var o) && o is Dictionary<string, object> d && d.TryGetValue(b, out var v) ? v : null;
 
@@ -200,8 +210,7 @@ public static class GeoIp
                 if (_reader is null || _readerPath != path)
                 {
                     _reader?.Dispose();
-                    // Read into memory, as the Node SDK does: no open handle keeps a refreshed download from replacing it.
-                    _reader = new Reader(path, FileAccessMode.Memory);
+                    _reader = OpenReader(path);
                     _readerPath = path;
                 }
                 reader = _reader;
