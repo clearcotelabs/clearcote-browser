@@ -1151,7 +1151,7 @@ public static class Download
         var incoming = Path.Combine(tmp, "browser");
         Directory.CreateDirectory(incoming);
         if (rel.Asset.EndsWith(".tar.xz") || rel.Archive == "tar.xz")
-            RunTar(zipPath, incoming);           // Node has no stdlib xz; the system tar auto-detects .xz
+            UnpackTarXz(zipPath, incoming, quiet); // the system tar, or in-process where it has no xz
         else if (Native.OsTag == "macos")
             ExtractMacBundle(rel.Asset, zipPath, incoming);
         else
@@ -1207,6 +1207,48 @@ public static class Download
         SweepLeftovers(@base, breakerSeen: breakerSeen);
         Log(quiet, $"ready: {exe}");
         return exe;
+    }
+
+    /// Test seam: the system tar run for a .tar.xz (replaced in tests to act as an image without xz).
+    internal static Action<string, string> TarXzRunner = RunTar;
+
+    /// Unpack a .tar.xz with the system <c>tar</c>, falling back to an in-process decoder when that fails.
+    /// GNU tar hands .xz to an external <c>xz</c> program, which slim images (Debian/Ubuntu -slim, OpenClaw's
+    /// Gateway image) leave out. The fallback starts from an empty folder, so a half-written tree from the
+    /// failed tar never mixes in. Same behaviour as the Node SDK's unpackTarXz.
+    internal static void UnpackTarXz(string archive, string destDir, bool quiet)
+    {
+        try
+        {
+            TarXzRunner(archive, destDir);
+            return;
+        }
+        catch (Exception e)
+        {
+            var why = e.Message.Split('\n')[0].Trim();
+            Log(quiet, $"system tar could not unpack the archive ({(why.Length > 160 ? why[..160] : why)}); unpacking it in-process");
+        }
+        if (Directory.Exists(destDir)) Directory.Delete(destDir, recursive: true);
+        Directory.CreateDirectory(destDir);
+        try
+        {
+            ExtractTarXz(archive, destDir);
+        }
+        catch (Exception e)
+        {
+            throw new Exception(
+                $"Clearcote could not unpack {Path.GetFileName(archive)}: {e.Message}. " +
+                "Installing xz-utils (for example apt-get install xz-utils) lets the system tar do it instead.", e);
+        }
+    }
+
+    /// Unpack a .tar.xz without the system tar or xz: SharpCompress decodes the xz, System.Formats.Tar
+    /// writes the tree (symlinks, hard links, Unix modes; it refuses entries outside <paramref name="destDir"/>).
+    internal static void ExtractTarXz(string archive, string destDir)
+    {
+        using var file = File.OpenRead(archive);
+        using var xz = new SharpCompress.Compressors.Xz.XZStream(file);
+        System.Formats.Tar.TarFile.ExtractToDirectory(xz, destDir, overwriteFiles: true);
     }
 
     private static void RunTar(string archive, string destDir)

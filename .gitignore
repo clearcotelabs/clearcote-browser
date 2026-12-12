@@ -3,6 +3,7 @@ build/
 out/
 *.zip
 *.tar.xz
+!sdk/testdata/untarxz/*.tar.xz
 *.7z
 *.exe
 *.dll
