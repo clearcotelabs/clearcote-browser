@@ -559,6 +559,11 @@ public static class Fingerprint
         Set("fingerprint-color-depth", o.ColorDepth);
         Set("fingerprint-device-pixel-ratio", o.DevicePixelRatio);
         Set("fingerprint-max-touch-points", o.MaxTouchPoints);
+        // A touchscreen also means touch feature detection ('ontouchstart' in window / document), which
+        // Chromium turns on from the host's digitizer -- absent on a server or a mouse-only desktop, so a
+        // touch persona without it was a contradiction real Chrome never shows (SESSION-CONTEXT/233).
+        // Chromium's own switch flips it; an r43+ engine also derives it from the persona (pro-r43-20).
+        if (o.MaxTouchPoints > 0) args.Add("--touch-events=enabled");
         Set("fingerprint-location", o.Location);
         Set("fingerprint-storage-quota", o.StorageQuota);
         Set("timezone", o.Timezone);

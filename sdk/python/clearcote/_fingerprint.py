@@ -500,6 +500,16 @@ def fingerprint_args(opts):
         value = opts.get(key)
         if value is not None and value != "":
             args.append(f"--{flag}={value}")
+    # A touchscreen also means touch feature detection ('ontouchstart' in window / document), which
+    # Chromium turns on from the host's digitizer -- absent on a server or a mouse-only desktop, so a
+    # touch persona without it was a contradiction real Chrome never shows (SESSION-CONTEXT/233).
+    # Chromium's own switch flips it; an r43+ engine also derives it from the persona (pro-r43-20).
+    # 0 is a real "no touch" and leaves the stock value.
+    try:
+        if int(opts.get("max_touch_points") or 0) > 0:
+            args.append("--touch-events=enabled")
+    except (TypeError, ValueError):
+        pass
     # Only "off" is meaningful: concealment ON is both the Chromium default and real Chrome's
     # behaviour, so there is nothing to emit for "on".
     #

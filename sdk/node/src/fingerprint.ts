@@ -712,6 +712,12 @@ export function fingerprintArgs(o: FingerprintOptions): string[] {
   set("fingerprint-color-depth", o.colorDepth);
   set("fingerprint-device-pixel-ratio", o.devicePixelRatio);
   set("fingerprint-max-touch-points", o.maxTouchPoints);
+  // A touchscreen also means touch feature detection ('ontouchstart' in window / document,
+  // TouchEvent handlers), which Chromium turns on from the host's digitizer -- absent on a server
+  // or a mouse-only desktop, so a touch persona without it was a contradiction real Chrome never
+  // shows (SESSION-CONTEXT/233). Chromium's own switch flips it; an r43+ engine also derives it
+  // from the persona (pro-r43-20). 0 is a real "no touch" and leaves the stock value.
+  if (typeof o.maxTouchPoints === "number" && o.maxTouchPoints > 0) args.push("--touch-events=enabled");
   set("fingerprint-location", o.location);
   set("fingerprint-storage-quota", o.storageQuota);
   set("timezone", o.timezone);
