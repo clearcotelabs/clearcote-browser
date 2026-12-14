@@ -33,6 +33,26 @@ if [ "$TARGET" = "windows" ]; then
   else
     echo "WARN: $WORK/vcredist not found — VC++ runtime NOT bundled; chrome.exe may not launch on a clean box."
   fi
+  # Authenticode-sign the PE files we build (SIGN=1; off by default - no cert, no change in
+  # behaviour). Chromium's own output is left untouched: signing in out/Default would dirty the
+  # tree and churn the next incremental build, so the files are signed in a staging copy and
+  # zipped back over the unsigned entries at the archive root (zip replaces same-named entries).
+  # The six MSVC/SDK redistributables bundled above are already Microsoft-signed and are
+  # deliberately NOT listed here. Needs jsign 7.x + a JRE on the signing host; only the keystore
+  # flags change if the cert moves from Azure Artifact Signing to a CA-issued cert in a cloud HSM.
+  if [ "${SIGN:-0}" = "1" ]; then
+    : "${AZ_TENANT:?SIGN=1 needs AZ_TENANT}" "${AZ_CLIENT_ID:?SIGN=1 needs AZ_CLIENT_ID}"
+    : "${AZ_CLIENT_SECRET:?SIGN=1 needs AZ_CLIENT_SECRET}"
+    : "${SIGN_ENDPOINT:?SIGN=1 needs SIGN_ENDPOINT}" "${SIGN_ALIAS:?SIGN=1 needs SIGN_ALIAS}"
+    PE_FILES="chrome.exe chrome.dll chrome_elf.dll chrome_wer.dll libEGL.dll libGLESv2.dll vk_swiftshader.dll vulkan-1.dll VkICD_mock_icd.dll VkLayer_khronos_validation.dll"
+    SIGNDIR="$DIST/sign-windows-x64"; rm -rf "$SIGNDIR"; mkdir -p "$SIGNDIR"
+    cp -a $PE_FILES "$SIGNDIR/"
+    SIGN_TOKEN="$(curl -fsS -X POST "https://login.microsoftonline.com/$AZ_TENANT/oauth2/v2.0/token" -d grant_type=client_credentials -d "client_id=$AZ_CLIENT_ID" --data-urlencode "client_secret=$AZ_CLIENT_SECRET" -d 'scope=https://codesigning.azure.net/.default' | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')"
+    jsign --storetype TRUSTEDSIGNING --keystore "$SIGN_ENDPOINT" --storepass "$SIGN_TOKEN" --alias "$SIGN_ALIAS" --replace "$SIGNDIR"/*.exe "$SIGNDIR"/*.dll
+    zip -j "$DIST/$ASSET" "$SIGNDIR"/*
+    echo "  Authenticode: signed + replaced $(ls -1 "$SIGNDIR" | wc -l) PE files in $ASSET"
+    rm -rf "$SIGNDIR"
+  fi
   INNER="chrome.exe"
 else
   # --- Linux: deterministic tar.xz of the deployed-file set (from chrome/installer/linux) ---
@@ -79,9 +99,16 @@ cd "$DIST"
 ARCH_HASH="$(sha256sum "$ASSET" | awk '{print $1}')"
 printf '%s  %s\n' "$ARCH_HASH" "$ASSET" | tee "$ASSET.sha256"
 # aggregate SHA256SUMS.txt: the archive line + the inner-binary line (chrome.exe / chrome)
+# The inner-binary hash MUST describe the file that is IN the archive, never $OUT/$INNER: any
+# step that rewrites the binary after the build (Authenticode signing, SIGN=1 above) leaves $OUT
+# holding the unsigned original, and publishing that hash silently breaks VERIFY.md step 2 and
+# the SDK's exeSha256 pin. Reading it back out of the zip is also exactly the check VERIFY.md
+# tells users to run.
 if [ "$TARGET" = "linux" ]; then
   printf '%s  %s\n%s  %s\n' "$ARCH_HASH" "$ASSET" "$CHROME_HASH" "$INNER" > SHA256SUMS.txt
 else
-  printf '%s  %s\n%s  %s\n' "$ARCH_HASH" "$ASSET" "$(sha256sum "$OUT/$INNER" | awk '{print $1}')" "$INNER" > SHA256SUMS.txt
+  INNER_HASH="$(unzip -p "$ASSET" "$INNER" | sha256sum | awk '{print $1}')"
+  [ "$INNER_HASH" != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" ] || { echo "FATAL: $INNER is empty or absent inside $ASSET"; exit 1; }
+  printf '%s  %s\n%s  %s\n' "$ARCH_HASH" "$ASSET" "$INNER_HASH" "$INNER" > SHA256SUMS.txt
 fi
 echo "OK: $DIST/$ASSET — now verify + GPG-sign SHA256SUMS.txt + publish per docs/RELEASING.md"
