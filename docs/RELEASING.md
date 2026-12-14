@@ -247,6 +247,35 @@ $z = "$STAGE\clearcote-151.0.7922.108-windows-x64.zip"
 
 If it doesn't match, re-transfer. Never upload a local file whose hash doesn't match the signed checksum.
 
+### 8a. Rendering-coherence gate — MANDATORY before publish
+
+Run the release gate against the exact transferred artifact before writing the final release or
+calling `gh release create`. Signing happens on the Linux build host before transfer, so a failure
+invalidates that signed candidate: do not publish it; fix, rebuild, and sign the replacement. This
+is a blocking checkpoint for every browser release. In particular,
+the following six rendering invariants must all execute and pass:
+
+- `canvas-flat-fill-uniform`
+- `canvas-subrect-consistency`
+- `webgl-readback-flat-uniform`
+- `webgl-readpixels-vs-todataurl`
+- `webgl2-pbo-readback-vs-readpixels`
+- `webgl-webgpu-readback-agree`
+
+```powershell
+$GATE_DIR = "$STAGE\render-gate-$V"
+New-Item -ItemType Directory -Force -Path $GATE_DIR | Out-Null
+Expand-Archive -LiteralPath $z -DestinationPath $GATE_DIR -Force
+py -3 -m pip install playwright
+py -3 scripts\stealth_coherence.py --binary "$GATE_DIR\chrome.exe" --json "$GATE_DIR\coherence.json"
+if ($LASTEXITCODE -ne 0) { throw "release blocked: rendering/stealth coherence gate failed" }
+```
+
+**Acceptance:** exit 0 and all six rows display `[PASS]`. Missing Canvas, WebGL, WebGL2, WebGPU,
+or PNG-decode coverage is a failure, not N/A. Do not publish the artifact after any failure.
+Retain `coherence.json` with the private release evidence and attach the sanitized result to the
+release qualification record.
+
 ---
 
 ## 9. Write the release notes
@@ -371,7 +400,7 @@ sha256sum -c clearcote-151.0.7922.108-windows-x64.zip.sha256    # OK
 unzip -p clearcote-151.0.7922.108-windows-x64.zip chrome.exe | sha256sum   # matches chrome.exe in SHA256SUMS.txt
 ```
 
-Then run the **stealth-coherence gate** against the shipped binary on real Windows — it asserts the persona/farble layer doesn't betray itself (text metrics on the 1/512 grid, main thread == worker, BCR == Range, render bytes origin-invariant, WebGPU vendor coheres with WebGL). It must report **no contract violation** (no REQUIRED check failing = no regression; no `KNOWN_GAP` newly passing without being promoted). See [docs/STEALTH-COHERENCE.md](STEALTH-COHERENCE.md).
+Then repeat the **stealth-coherence gate** against the shipped binary on real Windows as a post-publish verification. The pre-publish run in §8a is the release blocker; this second run proves the downloadable artifact is identical in behaviour. It must report **no contract violation** (no REQUIRED check failing = no regression; no `KNOWN_GAP` newly passing without being promoted). See [docs/STEALTH-COHERENCE.md](STEALTH-COHERENCE.md).
 
 ```powershell
 py -3 -m pip install playwright
@@ -425,6 +454,7 @@ Drop the `-pre.N` suffix and `--prerelease` only when **all** hold:
 [ ] both signed; clearcote-signing-key.asc exported; codename leftovers removed from dist/
 [ ] gpg --verify OK + fingerprint == CA96F185…6B0F + sha256sum -c OK  (ON THE HOST)
 [ ] scp to local (dest dir exists); Get-FileHash matches signed value
+[ ] RENDERING-COHERENCE GATE green (§8a): all six required Canvas/WebGL/WebGPU cross-checks PASS — BLOCKS publish
 [ ] RELEASE_NOTES.md written incl. caveats checklist + correct hashes + pinned ZIPHASH
 [ ] README & VERIFY.md carry the pinned fingerprint + gpg --verify steps
 [ ] commit identity is pim97 <pim97@users.noreply.github.com> (no personal email)

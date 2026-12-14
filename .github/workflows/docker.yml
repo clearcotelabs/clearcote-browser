@@ -37,7 +37,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Run even on manual image releases. The workflow_run path already inherits the
+  # PyPI gate, but repeating it here prevents a later manual Docker publish from
+  # bypassing the six required rendering cross-checks.
+  coherence:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    uses: ./.github/workflows/stealth-coherence.yml
+
   publish:
+    needs: coherence
     # only after a SUCCESSFUL PyPI publish (or a manual run)
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest

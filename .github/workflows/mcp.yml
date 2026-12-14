@@ -55,8 +55,13 @@ jobs:
             exit 1
           fi
 
+  # Every published component is gated on the exact browser binary it exposes to
+  # users. This includes the six REQUIRED Canvas/WebGL/WebGPU cross-checks.
+  coherence:
+    uses: ./.github/workflows/stealth-coherence.yml
+
   build-python:
-    needs: [ci, check]
+    needs: [ci, check, coherence]
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -95,7 +100,7 @@ jobs:
           skip-existing: true
 
   publish-npm:
-    needs: [ci, check]
+    needs: [ci, check, coherence]
     runs-on: ubuntu-latest
     environment: npm
     permissions:

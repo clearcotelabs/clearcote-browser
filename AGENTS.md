@@ -90,6 +90,9 @@ clearcote-browser/
 - **Engine-level, not JS injection.** Identity/privacy behavior belongs in compiled code, not in injected scripts.
 - **No secrets, no blobs.** Never commit credentials, tokens, or opaque binaries. The tree is source + text patches only.
 - **Privacy-relevant patches are mandatory.** Do not drop a privacy/identity patch to make a build pass; fix the patch.
+- **Rendering coherence is a release blocker.** Every browser, SDK, MCP, and Docker release must run
+  `scripts/stealth_coherence.py` against the exact shipped/pinned binary. All six required
+  Canvas/WebGL/WebGPU readback cross-checks must execute and pass; missing coverage is a failure.
 
 ## Common commands
 

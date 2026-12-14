@@ -19,6 +19,10 @@ A genuine Chromium is coherent:
 - the same string measures **identically on the main thread and in a worker**,
 - the rect APIs (`getBoundingClientRect` vs `Range.getClientRects`) **agree**,
 - a given machine renders the **same bytes on every site**.
+- a flat Canvas or WebGL fill remains uniform when read back,
+- overlapping Canvas reads return the same bytes,
+- alternate WebGL and WebGL2 readback paths agree, and
+- WebGL and WebGPU agree about clear uniformity.
 
 A farble layer that breaks one of these invariants becomes detectable **without
 the detector knowing the true value** — it just checks the invariant. This gate
@@ -35,6 +39,12 @@ of the tell shipping**.
 | `bcr-vs-range` | `el.getBoundingClientRect().left == Range.getClientRects()[0].left` for the same node, both on-grid | rect farble applied inconsistently across APIs |
 | `origin-invariant` | canvas2d + WebGL readback hashes identical across two registrable domains in one session | farble seed keyed by registrable domain |
 | `webgl-webgpu-vendor-match` | WebGPU adapter vendor agrees with the WebGL `UNMASKED_VENDOR` family | GPU identity spoofed on one surface but not the other |
+| `canvas-flat-fill-uniform` | two text-conditioned flat fills read back as exactly the written colours | sparse or position-keyed Canvas noise changes pixels on readback |
+| `canvas-subrect-consistency` | overlapping pixels agree between full and windowed `getImageData` calls | noise is indexed by offset in the returned buffer instead of canvas coordinates |
+| `webgl-readback-flat-uniform` | one `glClear` reads back as one colour | WebGL readback noise makes a uniform framebuffer non-uniform |
+| `webgl-readpixels-vs-todataurl` | direct WebGL pixels equal a lossless PNG round-trip of the same framebuffer | only one WebGL export path is perturbed |
+| `webgl2-pbo-readback-vs-readpixels` | direct WebGL2 readback equals the `PIXEL_PACK_BUFFER` path | the direct path is perturbed while the GPU-buffer path leaks the unmodified bytes |
+| `webgl-webgpu-readback-agree` | WebGL and WebGPU agree on whether a clear is uniform | only one GPU API's readback is perturbed |
 
 ## Run it
 
@@ -75,6 +85,14 @@ forward the instant it lands.
 
 These are now `REQUIRED` — a regression fails the build.
 
+### Rendering release blockers
+
+The six Canvas/WebGL/WebGPU rows above are unconditionally `REQUIRED`. Unlike
+the public audit, CI does not turn a missing context, failed PNG decode, absent
+WebGL2 PBO path, or unavailable WebGPU adapter into a passing N/A result. A
+release runner must exercise every path. Missing coverage blocks the release in
+the same way as a byte mismatch.
+
 ### Current known gaps
 
 | id | status |
@@ -88,9 +106,15 @@ These are now `REQUIRED` — a regression fails the build.
 - **`selftest`** (Ubuntu) runs on every PR that touches the gate — validates the
   check logic with no binary.
 - **`gate`** (Windows) runs on `workflow_dispatch` and as a `workflow_call` release/
-  promotion gate (the npm + PyPI publish workflows call it on every SDK deploy): it
+  promotion gate: it
   downloads + checksum-verifies the SDK-pinned `chrome.exe`
   (`scripts/fetch_release_binary.py`) and runs the gate against that exact build.
+
+The npm, PyPI, NuGet, MCP and Docker publish workflows all depend on this reusable
+job. A non-zero gate result prevents their publish job from starting. Browser
+artifact releases use the same script as a mandatory pre-publish checkpoint in
+`docs/RELEASING.md`; the transferred, signed candidate is tested before
+`gh release create`, and a failure invalidates that candidate.
 
 Run it locally as part of `docs/RELEASING.md` before publishing, and it gates the
 pre-release → stable promotion.

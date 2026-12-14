@@ -38,6 +38,21 @@ The checks (all self-referential)
   webgl-webgpu-vendor-match
                        the WebGPU adapter vendor agrees with the WebGL
                        UNMASKED_VENDOR family (both name the same GPU vendor).
+  canvas-flat-fill-uniform
+                       two complete 2D fills read back as exactly the colours
+                       that were written, with no position-dependent noise.
+  canvas-subrect-consistency
+                       overlapping pixels agree between full and sub-rectangle
+                       getImageData reads.
+  webgl-readback-flat-uniform
+                       one WebGL clear reads back as exactly one colour.
+  webgl-readpixels-vs-todataurl
+                       WebGL readPixels agrees with a lossless PNG round-trip of
+                       the same drawing buffer.
+  webgl2-pbo-readback-vs-readpixels
+                       WebGL2 direct and PIXEL_PACK_BUFFER reads agree bytewise.
+  webgl-webgpu-readback-agree
+                       WebGL and WebGPU agree on whether a clear is uniform.
 
 Expected-state contract
 ------------------------
@@ -84,6 +99,16 @@ PAGE_HTML = "<!doctype html><html><head><meta charset=utf-8><title>coherence</ti
 # KNOWN_GAP starts passing, MOVE it into REQUIRED (the gate will tell you to).
 REQUIRED = {
     "webgl-webgpu-vendor-match",
+    # Release-blocking rendering invariants. These are the six cross-checks that
+    # distinguished Clearcote from CloakBrowser in the 2026-10-11 binary audit.
+    # A missing surface is a coverage failure here, not a pass: a release gate
+    # must prove the invariant rather than silently decline it.
+    "canvas-flat-fill-uniform",
+    "canvas-subrect-consistency",
+    "webgl-readback-flat-uniform",
+    "webgl-readpixels-vs-todataurl",
+    "webgl2-pbo-readback-vs-readpixels",
+    "webgl-webgpu-readback-agree",
     # Promoted 2026-06-30 after the engine fix landed and this gate verified the flip.
     # Enforced forward now: a regression fails the build.
     "measuretext-grid",   # measureText metrics truthful/on-grid (patch 060: noise factor 0)
@@ -159,6 +184,125 @@ PROBE_JS = r"""async () => {
 
   return out;
 }""".replace("__STRS__", json.dumps(STRS))
+
+
+# The six release-blocking pixel/readback checks are kept in a separate probe so
+# their raw evidence remains easy to inspect in the uploaded CI JSON. Every check
+# compares the browser only with itself; there is no external image or GPU table.
+RENDER_PROBE_JS = r"""async () => {
+  const compare = (a, b) => {
+    if (!a || !b || a.length !== b.length) return null;
+    let diffs = 0, maxDelta = 0;
+    for (let i = 0; i < a.length; i++) {
+      const d = Math.abs(a[i] - b[i]);
+      if (d) { diffs++; if (d > maxDelta) maxDelta = d; }
+    }
+    return { channels: a.length, diffs, maxDelta };
+  };
+
+  const canvasFlat = (() => {
+    try {
+      const cases = [["rgb(255,102,0)",[255,102,0]], ["rgb(128,128,128)",[128,128,128]]];
+      const runs = [];
+      for (const [css, want] of cases) {
+        const c = document.createElement('canvas'); c.width=64; c.height=64;
+        const x = c.getContext('2d'); if (!x) return null;
+        // Mark this as a text-bearing canvas before covering it. Products often
+        // condition farbling on text having been drawn.
+        x.font='16px sans-serif'; x.fillStyle='#000'; x.fillText('audit',2,20);
+        x.fillStyle=css; x.fillRect(0,0,64,64);
+        const d=x.getImageData(0,0,64,64).data, seen=new Set();
+        let off=0, maxDelta=0;
+        for(let i=0;i<d.length;i+=4){
+          seen.add(`${d[i]},${d[i+1]},${d[i+2]},${d[i+3]}`);
+          const dev=Math.max(Math.abs(d[i]-want[0]),Math.abs(d[i+1]-want[1]),Math.abs(d[i+2]-want[2]),Math.abs(d[i+3]-255));
+          if(dev){off++; if(dev>maxDelta)maxDelta=dev;}
+        }
+        runs.push({css, distinct:seen.size, off, maxDelta, pixels:4096});
+      }
+      return { supported:true, runs };
+    } catch(e) { return {supported:false,error:String(e)}; }
+  })();
+
+  const canvasSubrect = (() => {
+    try {
+      const c=document.createElement('canvas'); c.width=64; c.height=64;
+      const x=c.getContext('2d'); if(!x)return null;
+      const grad=x.createLinearGradient(0,0,64,64); grad.addColorStop(0,'#f60'); grad.addColorStop(1,'#069');
+      x.fillStyle=grad; x.fillRect(0,0,64,64); x.fillStyle='#0a3'; x.fillRect(20,12,18,26);
+      x.font='14px sans-serif'; x.fillStyle='#fff'; x.fillText('audit',3,52);
+      const full=x.getImageData(0,0,64,64).data, win=x.getImageData(8,8,16,16).data;
+      let compared=0,mismatched=0,maxDelta=0;
+      for(let y=0;y<16;y++)for(let xx=0;xx<16;xx++)for(let ch=0;ch<4;ch++){
+        const a=full[((y+8)*64+(xx+8))*4+ch], b=win[(y*16+xx)*4+ch], d=Math.abs(a-b);
+        compared++; if(d){mismatched++;if(d>maxDelta)maxDelta=d;}
+      }
+      return {supported:true,compared,mismatched,maxDelta};
+    } catch(e){return {supported:false,error:String(e)};}
+  })();
+
+  const webglFlat = (() => {
+    try {
+      const c=document.createElement('canvas'); c.width=64;c.height=64;
+      const gl=c.getContext('webgl2')||c.getContext('webgl'); if(!gl)return null;
+      gl.clearColor(1,.4,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+      const px=new Uint8Array(64*64*4); gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      const seen=new Set(); for(let i=0;i<px.length;i+=4)seen.add(`${px[i]},${px[i+1]},${px[i+2]},${px[i+3]}`);
+      return {supported:true,distinct:seen.size,pixels:4096};
+    } catch(e){return {supported:false,error:String(e)};}
+  })();
+
+  const webglExits = await (async()=>{
+    try {
+      const c=document.createElement('canvas');c.width=32;c.height=32;
+      const gl=c.getContext('webgl',{preserveDrawingBuffer:true});if(!gl||gl.isContextLost())return null;
+      gl.clearColor(1,.4,0,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.SCISSOR_TEST);gl.scissor(4,4,8,8);
+      gl.clearColor(0,.5,1,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.disable(gl.SCISSOR_TEST);
+      const raw=new Uint8Array(32*32*4);gl.readPixels(0,0,32,32,gl.RGBA,gl.UNSIGNED_BYTE,raw);
+      const img=new Image(),url=c.toDataURL('image/png');
+      const loaded=await new Promise(r=>{let done=false;const finish=v=>{if(!done){done=true;r(v)}};img.onload=()=>finish(true);img.onerror=()=>finish(false);img.src=url;setTimeout(()=>finish(false),3000)});
+      if(!loaded)return {supported:false,error:'PNG decode failed'};
+      const c2=document.createElement('canvas');c2.width=32;c2.height=32;const x=c2.getContext('2d',{willReadFrequently:true});if(!x)return null;
+      x.drawImage(img,0,0);const dec=x.getImageData(0,0,32,32).data, flipped=new Uint8Array(raw.length);
+      for(let y=0;y<32;y++)flipped.set(raw.subarray((31-y)*32*4,(32-y)*32*4),y*32*4);
+      return {supported:true,...compare(flipped,dec)};
+    }catch(e){return {supported:false,error:String(e)};}
+  })();
+
+  const webglPbo = (()=>{
+    try {
+      const W=32,H=32,c=document.createElement('canvas');c.width=W;c.height=H;
+      const gl=c.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false});if(!gl||gl.isContextLost())return null;
+      const shader=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return gl.getShaderParameter(o,gl.COMPILE_STATUS)?o:null};
+      const vs=shader(gl.VERTEX_SHADER,'#version 300 es\nin vec2 p;out vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}');
+      const fs=shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec2 uv;out vec4 o;void main(){o=vec4(uv.x,uv.y,fract(uv.x*7.+uv.y*3.),1.);}');
+      const pr=gl.createProgram();if(!vs||!fs||!pr)return {supported:false,error:'shader creation failed'};
+      gl.attachShader(pr,vs);gl.attachShader(pr,fs);gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return {supported:false,error:'program link failed'};
+      gl.useProgram(pr);const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+      const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);gl.viewport(0,0,W,H);gl.drawArrays(gl.TRIANGLES,0,3);
+      const direct=new Uint8Array(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,direct);
+      const pack=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pack);gl.bufferData(gl.PIXEL_PACK_BUFFER,W*H*4,gl.STREAM_READ);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,0);
+      const via=new Uint8Array(W*H*4);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,via);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+      if(gl.getError()!==gl.NO_ERROR)return {supported:false,error:'WebGL error after PBO read'};
+      return {supported:true,...compare(direct,via)};
+    }catch(e){return {supported:false,error:String(e)};}
+  })();
+
+  const webgpuFlat = await (async()=>{
+    try {
+      if(!navigator.gpu||!globalThis.GPUTextureUsage||!globalThis.GPUBufferUsage||!globalThis.GPUMapMode)return null;
+      const adapter=await navigator.gpu.requestAdapter();if(!adapter)return null;const device=await adapter.requestDevice();
+      const W=64,H=64,bpr=256,tex=device.createTexture({size:[W,H],format:'rgba8unorm',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+      const enc=device.createCommandEncoder(),pass=enc.beginRenderPass({colorAttachments:[{view:tex.createView(),clearValue:{r:1,g:.4,b:0,a:1},loadOp:'clear',storeOp:'store'}]});pass.end();
+      const buf=device.createBuffer({size:bpr*H,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});enc.copyTextureToBuffer({texture:tex},{buffer:buf,bytesPerRow:bpr},[W,H]);device.queue.submit([enc.finish()]);
+      await buf.mapAsync(GPUMapMode.READ);const raw=new Uint8Array(buf.getMappedRange().slice(0));buf.unmap();const seen=new Set();
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*bpr+x*4;seen.add(`${raw[i]},${raw[i+1]},${raw[i+2]},${raw[i+3]}`)}
+      return {supported:true,distinct:seen.size,pixels:W*H};
+    }catch(e){return {supported:false,error:String(e)};}
+  })();
+
+  return {canvasFlat,canvasSubrect,webglFlat,webglExits,webglPbo,webgpuFlat};
+}"""
 
 
 # --- pure check logic (unit-testable without a browser) ----------------------
@@ -243,6 +387,55 @@ def evaluate(a, b):
                        f"{'Windows' if ua_win else 'a non-Windows OS'}"
                        + ("" if crlf == ua_win else ": the build OS shows through the persona (needs patch 1056)")))
 
+    # Six release-blocking pixel/readback invariants. Unsupported/missing data is
+    # deliberately a failure: CI must exercise every protected path before a
+    # release, not turn a lost API or broken runner into a green build.
+    rc = a.get("renderCrossChecks", {})
+
+    flat = rc.get("canvasFlat")
+    flat_runs = flat.get("runs", []) if isinstance(flat, dict) else []
+    flat_bad = [r for r in flat_runs if r.get("distinct") != 1 or r.get("off") != 0]
+    flat_ok = bool(isinstance(flat, dict) and flat.get("supported") and len(flat_runs) == 2 and not flat_bad)
+    checks.append(("canvas-flat-fill-uniform", flat_ok,
+                   "two text-conditioned flat fills returned exactly their written colours"
+                   if flat_ok else f"unsupported or altered flat fills: {flat}"))
+
+    sub = rc.get("canvasSubrect")
+    sub_ok = bool(isinstance(sub, dict) and sub.get("supported") and
+                  sub.get("compared", 0) > 0 and sub.get("mismatched") == 0)
+    checks.append(("canvas-subrect-consistency", sub_ok,
+                   f"all {sub.get('compared')} overlapping channels agree" if sub_ok
+                   else f"unsupported or inconsistent sub-rectangle readback: {sub}"))
+
+    gl_flat = rc.get("webglFlat")
+    gl_flat_ok = bool(isinstance(gl_flat, dict) and gl_flat.get("supported") and gl_flat.get("distinct") == 1)
+    checks.append(("webgl-readback-flat-uniform", gl_flat_ok,
+                   "one WebGL clear returned exactly one colour" if gl_flat_ok
+                   else f"unsupported or non-uniform WebGL clear: {gl_flat}"))
+
+    exits = rc.get("webglExits")
+    exits_ok = bool(isinstance(exits, dict) and exits.get("supported") and
+                    exits.get("channels", 0) > 0 and exits.get("diffs") == 0)
+    checks.append(("webgl-readpixels-vs-todataurl", exits_ok,
+                   f"all {exits.get('channels')} channels agree" if exits_ok
+                   else f"unsupported or divergent WebGL exits: {exits}"))
+
+    pbo = rc.get("webglPbo")
+    pbo_ok = bool(isinstance(pbo, dict) and pbo.get("supported") and
+                  pbo.get("channels", 0) > 0 and pbo.get("diffs") == 0)
+    checks.append(("webgl2-pbo-readback-vs-readpixels", pbo_ok,
+                   f"all {pbo.get('channels')} channels agree" if pbo_ok
+                   else f"unsupported or divergent WebGL2 PBO readback: {pbo}"))
+
+    gpu_flat = rc.get("webgpuFlat")
+    gl_supported = isinstance(gl_flat, dict) and gl_flat.get("supported") and isinstance(gl_flat.get("distinct"), int)
+    gpu_supported = isinstance(gpu_flat, dict) and gpu_flat.get("supported")
+    cross_ok = bool(gl_supported and gpu_supported and isinstance(gpu_flat.get("distinct"), int) and
+                    ((gl_flat.get("distinct") == 1) == (gpu_flat.get("distinct") == 1)))
+    checks.append(("webgl-webgpu-readback-agree", cross_ok,
+                   f"WebGL and WebGPU agree on clear uniformity ({gl_flat.get('distinct')} vs {gpu_flat.get('distinct')} colours)" if cross_ok
+                   else f"unsupported or cross-API disagreement: webgl={gl_flat}, webgpu={gpu_flat}"))
+
     return checks
 
 
@@ -304,6 +497,7 @@ def _probe_origin(context, url):
     page.goto(url, wait_until="domcontentloaded")
     page.wait_for_timeout(200)
     data = page.evaluate(PROBE_JS)
+    data["renderCrossChecks"] = page.evaluate(RENDER_PROBE_JS)
     page.close()
     return data
 
@@ -396,11 +590,27 @@ def selftest():
         "webgpu": {"vendor": "intel", "architecture": "gen-12-lp", "features": []},
         "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
         "blobNativeSize": 4,
+        "renderCrossChecks": {
+            "canvasFlat": {"supported": True, "runs": [
+                {"distinct": 1, "off": 0}, {"distinct": 1, "off": 0},
+            ]},
+            "canvasSubrect": {"supported": True, "compared": 1024, "mismatched": 0},
+            "webglFlat": {"supported": True, "distinct": 1},
+            "webglExits": {"supported": True, "channels": 4096, "diffs": 0},
+            "webglPbo": {"supported": True, "channels": 4096, "diffs": 0},
+            "webgpuFlat": {"supported": True, "distinct": 1},
+        },
     }
     good_b = dict(good)  # same hashes => origin-invariant
     res = {cid: passed for cid, passed, _ in evaluate(good, good_b)}
-    for cid in ("measuretext-grid", "worker-vs-main", "bcr-vs-range", "origin-invariant", "webgl-webgpu-vendor-match",
-                "blob-native-endings-vs-ua"):
+    expected = (
+        "measuretext-grid", "worker-vs-main", "bcr-vs-range", "origin-invariant",
+        "webgl-webgpu-vendor-match", "canvas-flat-fill-uniform",
+        "canvas-subrect-consistency", "webgl-readback-flat-uniform",
+        "webgl-readpixels-vs-todataurl", "webgl2-pbo-readback-vs-readpixels",
+        "webgl-webgpu-readback-agree", "blob-native-endings-vs-ua",
+    )
+    for cid in expected:
         if not res.get(cid):
             fails.append(f"coherent fixture should pass {cid}, got {res.get(cid)}")
 
@@ -411,9 +621,14 @@ def selftest():
     bad_b = json.loads(json.dumps(good)); bad_b["canvasHash"] = 999  # per-origin divergence
     bad["webgpu"]["vendor"] = "nvidia"                     # vendor mismatch vs Intel webgl
     bad["blobNativeSize"] = 3                              # LF from a build claiming Windows
+    bad["renderCrossChecks"]["canvasFlat"]["runs"][0]["distinct"] = 2
+    bad["renderCrossChecks"]["canvasSubrect"]["mismatched"] = 1
+    bad["renderCrossChecks"]["webglFlat"]["distinct"] = 2
+    bad["renderCrossChecks"]["webglExits"]["diffs"] = 1
+    bad["renderCrossChecks"]["webglPbo"]["diffs"] = 1
+    bad["renderCrossChecks"]["webgpuFlat"]["distinct"] = 1
     res2 = {cid: passed for cid, passed, _ in evaluate(bad, bad_b)}
-    for cid in ("measuretext-grid", "worker-vs-main", "bcr-vs-range", "origin-invariant", "webgl-webgpu-vendor-match",
-                "blob-native-endings-vs-ua"):
+    for cid in expected:
         if res2.get(cid):
             fails.append(f"incoherent fixture should FAIL {cid}, but it passed")
     # the other direction: a non-Windows claim must write LF; and a missing probe fails closed

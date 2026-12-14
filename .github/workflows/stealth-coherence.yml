@@ -1,9 +1,9 @@
 # Stealth-coherence gate: launches the SHIPPED Windows binary and asserts that
-# the persona/farble layer does not betray itself (text metrics on Chrome's 1/512
-# grid, main thread == worker, BCR == Range, render bytes origin-invariant, WebGPU
-# vendor coheres with WebGL). Self-referential checks — no external baseline — so a
-# regression (e.g. a farble that only hooks the window context) fails here instead
-# of shipping. See docs/STEALTH-COHERENCE.md.
+# the persona/farble layer does not betray itself. In addition to text, worker,
+# rect, origin and GPU-vendor coherence, six Canvas/WebGL/WebGPU readback
+# cross-checks are REQUIRED release blockers. Self-referential checks — no
+# external baseline — make a regression fail here instead of shipping. See
+# docs/STEALTH-COHERENCE.md.
 name: Stealth coherence
 
 on:
@@ -34,8 +34,9 @@ jobs:
   gate:
     # The real gate: download + checksum-verify the pinned chrome.exe and run it.
     # Slow + Windows-only, so on-demand / release-gate only (PRs use selftest above).
-    name: coherence gate (pinned Windows binary)
+    name: release-blocking coherence gate (pinned Windows binary)
     runs-on: windows-latest
+    timeout-minutes: 20
     if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v5
@@ -46,7 +47,7 @@ jobs:
       - name: Fetch + verify the SDK-pinned chrome.exe
         id: fetch
         run: python scripts/fetch_release_binary.py --dest "${{ runner.temp }}/clearcote"
-      - name: Run stealth-coherence gate
+      - name: Run required rendering and stealth-coherence checks
         run: python scripts/stealth_coherence.py --binary "${{ steps.fetch.outputs.binary }}" --json "${{ runner.temp }}/coherence.json"
       - uses: actions/upload-artifact@v4
         if: always()
