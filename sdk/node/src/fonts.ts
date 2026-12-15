@@ -594,8 +594,10 @@ export function linuxLocaleEnv(args: readonly string[] | undefined, platform: st
  * the bundled-font FONTCONFIG_FILE + locale, then any caller-supplied `env` (caller wins).
  * Returns `undefined` when there is nothing to add (preserve Playwright's default env).
  */
-export function fontLaunchEnv(exePath: string, userEnv?: EnvMap, args?: readonly string[], fontDirs?: readonly string[]): EnvMap | undefined {
+export function fontLaunchEnv(exePath: string, userEnv?: EnvMap, args?: readonly string[], fontDirs?: readonly string[],
+  baseEnv: EnvMap = process.env): EnvMap | undefined {
   const fontEnv = { ...linuxFontEnv(exePath, fontDirs, args), ...linuxLocaleEnv(args) };
   if (Object.keys(fontEnv).length === 0 && !userEnv) return undefined;
-  return { ...process.env, ...fontEnv, ...(userEnv ?? {}) };
+  // baseEnv: serve({ inheritEnv: false }) passes its filtered environment, so process.env is not merged back in.
+  return { ...baseEnv, ...fontEnv, ...(userEnv ?? {}) };
 }
