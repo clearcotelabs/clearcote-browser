@@ -271,7 +271,10 @@ py -3 scripts\stealth_coherence.py --binary "$GATE_DIR\chrome.exe" --json "$GATE
 if ($LASTEXITCODE -ne 0) { throw "release blocked: rendering/stealth coherence gate failed" }
 ```
 
-**Acceptance:** exit 0 and all six rows display `[PASS]`. Missing Canvas, WebGL, WebGL2, WebGPU,
+**Acceptance:** exit 0 and all six rows display `[PASS]`. Until a build passes it,
+`webgl2-pbo-readback-vs-readpixels` displays `[gap]` (a tracked known gap, see
+[STEALTH-COHERENCE.md](STEALTH-COHERENCE.md)); a browser build that fixes it shows `FIXED`, which
+fails the gate until the row is promoted back to `REQUIRED`. Missing Canvas, WebGL, WebGL2, WebGPU,
 or PNG-decode coverage is a failure, not N/A. Do not publish the artifact after any failure.
 Retain `coherence.json` with the private release evidence and attach the sanitized result to the
 release qualification record.

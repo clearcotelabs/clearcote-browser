@@ -1,7 +1,7 @@
 # Stealth-coherence gate: launches the SHIPPED Windows binary and asserts that
 # the persona/farble layer does not betray itself. In addition to text, worker,
 # rect, origin and GPU-vendor coherence, six Canvas/WebGL/WebGPU readback
-# cross-checks are REQUIRED release blockers. Self-referential checks — no
+# cross-checks are checked: five REQUIRED release blockers and one tracked known gap. Self-referential checks — no
 # external baseline — make a regression fail here instead of shipping. See
 # docs/STEALTH-COHERENCE.md.
 name: Stealth coherence

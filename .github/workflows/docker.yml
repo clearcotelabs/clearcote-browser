@@ -39,7 +39,7 @@ concurrency:
 jobs:
   # Run even on manual image releases. The workflow_run path already inherits the
   # PyPI gate, but repeating it here prevents a later manual Docker publish from
-  # bypassing the six required rendering cross-checks.
+  # bypassing the required rendering cross-checks.
   coherence:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     uses: ./.github/workflows/stealth-coherence.yml

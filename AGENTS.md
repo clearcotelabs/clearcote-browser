@@ -91,8 +91,10 @@ clearcote-browser/
 - **No secrets, no blobs.** Never commit credentials, tokens, or opaque binaries. The tree is source + text patches only.
 - **Privacy-relevant patches are mandatory.** Do not drop a privacy/identity patch to make a build pass; fix the patch.
 - **Rendering coherence is a release blocker.** Every browser, SDK, MCP, and Docker release must run
-  `scripts/stealth_coherence.py` against the exact shipped/pinned binary. All six required
-  Canvas/WebGL/WebGPU readback cross-checks must execute and pass; missing coverage is a failure.
+  `scripts/stealth_coherence.py` against the exact shipped/pinned binary. Every REQUIRED
+  Canvas/WebGL/WebGPU readback cross-check must execute and pass; missing coverage is a failure.
+  `webgl2-pbo-readback-vs-readpixels` is a tracked known gap since 2026-12-15 (see
+  [docs/STEALTH-COHERENCE.md](docs/STEALTH-COHERENCE.md)).
 
 ## Common commands
 

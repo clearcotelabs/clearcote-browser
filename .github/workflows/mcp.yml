@@ -56,7 +56,7 @@ jobs:
           fi
 
   # Every published component is gated on the exact browser binary it exposes to
-  # users. This includes the six REQUIRED Canvas/WebGL/WebGPU cross-checks.
+  # users. This includes the REQUIRED Canvas/WebGL/WebGPU cross-checks.
   coherence:
     uses: ./.github/workflows/stealth-coherence.yml
 

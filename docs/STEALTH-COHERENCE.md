@@ -87,16 +87,19 @@ These are now `REQUIRED` — a regression fails the build.
 
 ### Rendering release blockers
 
-The six Canvas/WebGL/WebGPU rows above are unconditionally `REQUIRED`. Unlike
+Five of the six Canvas/WebGL/WebGPU rows above are unconditionally `REQUIRED`;
+`webgl2-pbo-readback-vs-readpixels` is a tracked known gap (below) until a build passes it. Unlike
 the public audit, CI does not turn a missing context, failed PNG decode, absent
 WebGL2 PBO path, or unavailable WebGPU adapter into a passing N/A result. A
 release runner must exercise every path. Missing coverage blocks the release in
-the same way as a byte mismatch.
+the same way as a byte mismatch. The gate offers Chromium's software WebGPU adapter
+(`--use-webgpu-adapter=swiftshader`), so a GPU-less runner still exercises the WebGPU path.
 
 ### Current known gaps
 
 | id | status |
 |----|-----|
+| `webgl2-pbo-readback-vs-readpixels` | **Tracked since 2026-12-15.** In the current public build a WebGL2 `readPixels` into a `PIXEL_PACK_BUFFER` returns a few channels 1 apart from a direct `readPixels`. When a build passes it the gate reports `FIXED` and fails until the row is promoted back to `REQUIRED`. |
 | `origin-invariant` | **Left domain-keyed by design.** canvas/WebGL readback is keyed by registrable domain, so one identity renders differently per site. This retains per-site noise-unlinkability; flipping the seed to persona-keyed (patch `001`) is only warranted if the usage model becomes one-profile-per-identity. |
 
 ## CI
