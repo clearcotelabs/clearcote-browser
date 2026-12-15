@@ -38,6 +38,7 @@ from ._fingerprint import (
     without_caller_repeats,
 )
 from ._fontpersona import ensure_persona_fonts, font_reachability, profile_with_windows11_faces
+from ._hostfonts import add_host_fonts, resolve_host_fonts
 from ._fonts import apply_font_env, check_font_dirs
 from ._shaderdialect import apply_shader_dialect
 from . import _persona  # r51+: server-side personas (the signed persona token)
@@ -742,7 +743,10 @@ def _prepare(kwargs):
     # _cc_noise_dir = (folder or None for no folder, whether it held Chrome data before this launch touched
     # it); a caller that does not say leaves the option as given.
     noise_dir = kwargs.pop("_cc_noise_dir", _NO_NOISE_DIR)
+    host_fonts = False
     if noise_dir is not _NO_NOISE_DIR:
+        # The PC's own Microsoft fonts on a new Windows profile (_hostfonts.py); asked first, like the touch choice.
+        host_fonts = resolve_host_fonts(fp, noise_dir[0], args=extra_args, quiet=quiet, had_chrome_data=noise_dir[1])
         # No touch screen on a new profile folder that claims Windows (_touchmode.py); asked before the noise mode
         # and the schema are remembered, which would make the folder look known.
         if resolve_no_persona_touch(fp, noise_dir[0], args=extra_args, quiet=quiet, had_chrome_data=noise_dir[1]):
@@ -766,7 +770,9 @@ def _prepare(kwargs):
     # macOS build cannot apply a picked list (see coherence_warnings, platform-host-fonts).
     caller_profile = fp.get("fingerprint_profile") is not None
     if not passthrough:
-        ensure_persona_fonts(fp, quiet=quiet)
+        ensure_persona_fonts(fp, quiet=quiet or host_fonts)  # no "no local profiles" note: the list below covers it
+    if host_fonts:
+        add_host_fonts(fp)
     # SOCKS5-with-credentials must go through --proxy-server (Playwright rejects creds in its SOCKS
     # proxy descriptor); resolve_proxy returns proxy=None for that case so we drop it from Playwright.
     # http(s)-with-credentials goes to the engine's --proxy-auth ONLY when the binary that will run
@@ -872,9 +878,12 @@ def _prepare(kwargs):
     # _font_reach is computed HERE, not inside coherence_warnings, because enumerating the
     # host's installed families is I/O and that function is documented (and tested) as pure.
     emit_coherence_warnings(
-        {**fp, "proxy": proxy_opt, "geoip": geoip, "headless": kwargs.get("headless"),
+        # A font list the SDK added is not a captured profile: the warnings judge what the caller asked for.
+        {**fp, **({"fingerprint_profile": None} if host_fonts else {}),
+         "proxy": proxy_opt, "geoip": geoip, "headless": kwargs.get("headless"),
          "devtools": kwargs.get("devtools"), "user_agent": kwargs.get("user_agent"),
-         "_user_args": user, "_font_reach": font_reachability(fp.get("fingerprint_profile")),
+         "_user_args": user,
+         "_font_reach": None if host_fonts else font_reachability(fp.get("fingerprint_profile")),
          "_sdk_font_profile": not caller_profile and fp.get("fingerprint_profile") is not None,
          "_stock_runtime": (STOCK_RUNTIME_SWITCH in args
                             and engine_supports_switch(exe, STOCK_RUNTIME_SWITCH[2:])),

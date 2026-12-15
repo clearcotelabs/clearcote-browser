@@ -34,6 +34,7 @@ import { fingerprintArgs, hostPersonaPlatform, isFingerprintPassthrough, splitFi
 import { withRealComputer } from "./realcomputer.js";
 import { resolveNoisePerProfile } from "./noisemode.js";
 import { resolvePersonaSchema } from "./schemamode.js";
+import { resolveHostFonts, withHostFonts } from "./hostfonts.js";
 import { resolveNoPersonaTouch } from "./touchmode.js";
 import { applyGeoipMode, directStunEligible, dropAutoWebrtcIp, geoipMode, resolveGeoDetailed, startEgressDriftCheck, GeoipError, type Geo } from "./geoip.js";
 import { defaultColorScheme, engineDecidesColorScheme, installColorSchemeDefault } from "./colorscheme.js";
@@ -1205,6 +1206,8 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
   // Before the warnings below, so they judge the persona that will actually run (as in Python).
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
+  // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
+  const hostFonts = resolveHostFonts(fingerprint as Record<string, unknown>, null, { args, quiet });
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, null,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
@@ -1246,7 +1249,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
     // resolved lazily on cold checkout only (never per launch); telemetry, never gates the lease
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
-  const engineArgs = assembleArgs(fingerprintArgs(fingerprint), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, args ?? [], proxyOpt as PwProxy | undefined, socks5Udp,
+  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, args ?? [], proxyOpt as PwProxy | undefined, socks5Udp,
     { exe, headed, quiet, allowThirdPartyCookies, transparentProxy, stockRuntimeArgs: stockArgs, runtimeBindingsArgs: bindArgs, directStun: directStunEligible(fingerprint, geoApplied, proxyOpt),
       playwrightIgnoreDefaultArgs: ((pwOptions as PlaywrightLaunchOptions).ignoreDefaultArgs as string[] | boolean | undefined) ?? null });
   // On Linux, point FONTCONFIG_FILE at the bundled metric-compatible clones (Segoe UI, Arial, …)
@@ -1375,6 +1378,8 @@ async function launchLocalPersistentContextNow(
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
+  // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
+  const hostFonts = resolveHostFonts(fingerprint as Record<string, unknown>, userDataDir, { args, quiet });
   // No touch screen on a new profile folder that claims Windows (./touchmode.ts); asked before the noise mode and the
   // schema are remembered, which would make the folder look known.
   if (resolveNoPersonaTouch(fingerprint as Record<string, unknown>, userDataDir, { args, quiet })) fingerprint.maxTouchPoints = 0;
@@ -1450,7 +1455,7 @@ async function launchLocalPersistentContextNow(
     // resolved lazily on cold checkout only (never per launch); telemetry, never gates the lease
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
-  const engineArgs = assembleArgs(fingerprintArgs(fingerprint), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs, proxyOpt as PwProxy | undefined, socks5Udp,
+  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs, proxyOpt as PwProxy | undefined, socks5Udp,
     { exe, headed: opts.headless === false, quiet, allowThirdPartyCookies, transparentProxy, stockRuntimeArgs: stockArgs, runtimeBindingsArgs: bindArgs, directStun: directStunEligible(fingerprint, geoApplied, proxyOpt),
       playwrightIgnoreDefaultArgs: ignoreDefaultArgs ?? null });
   const ctxEnv = withShaderDialect(shaderDialect, fontLaunchEnv(exe, (opts as PlaywrightLaunchOptions).env, engineArgs, fontDirList), engineArgs);
@@ -1771,6 +1776,8 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect, licenseFallback });
+  // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
+  const hostFonts = resolveHostFonts(fingerprint as Record<string, unknown>, uddOption ?? null, { args: userArgs, quiet });
   // No touch screen on a new profile folder that claims Windows (./touchmode.ts); asked before the noise mode and the
   // schema are remembered, which would make the folder look known.
   if (resolveNoPersonaTouch(fingerprint as Record<string, unknown>, uddOption ?? null, { args: userArgs, quiet })) fingerprint.maxTouchPoints = 0;
@@ -1802,7 +1809,7 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
     quiet, process.platform, String(RELEASE.version).split(".")[0]);
   // A license key selects the PRO (gated) binary; no key -> the free binary (unchanged path).
   const engineArgs = assembleArgs(
-    fingerprintArgs(fingerprint), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)],
+    fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)],
     proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs ?? [], proxyOpt, socks5Udp,
     // serve launches the binary directly, so Playwright's SwiftShader default is never added; the
     // blocklist rule still applies to a headed endpoint and on Windows.
