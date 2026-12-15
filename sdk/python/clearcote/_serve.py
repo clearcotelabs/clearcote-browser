@@ -196,7 +196,8 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
                       the variables a browser needs (system paths, home and temp folders, display, locale,
                       fonts; see ``_childenv``), so credentials an embedding application keeps in its
                       environment never reach the browser. The SDK's own variables are added either way.
-    ``env``           extra variables for the browser, added last (they win).
+    ``env``           extra variables for the browser, added over the inherited ones (the SDK's own
+                      variables are added after them).
     ``license_fallback`` True (default): with no ``license_key`` / ``offline_key`` the SDK looks for one in
                       CLEARCOTE_LICENSE_KEY / CLEARCOTE_OFFLINE_KEY and ~/.clearcote/license.key. False: only
                       the key passed here counts, so a caller that has none runs the free engine; a run token

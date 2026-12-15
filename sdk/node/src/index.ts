@@ -87,7 +87,7 @@ import { fetchWidevine, seedWidevine, widevineArgs, widevineLaunchArgs, widevine
 import { applyCrlsetLaunch, fetchCrlset, installCrlset, type CrlsetOption } from "./crlset.js";
 import { applyAutofillPrefs } from "./autofillpref.js";
 import { emitCoherenceWarnings, emitWarnings, serveExposureWarnings } from "./warnings.js";
-import { checkFontDirs, fontLaunchEnv } from "./fonts.js";
+import { checkFontDirs, fontLaunchEnv, linuxFontEnv, linuxLocaleEnv } from "./fonts.js";
 import { withShaderDialect, type ShaderDialect } from "./shaderdialect.js";
 import { apply as applyPersonaEnv } from "./personaenv.js";
 import { preparePersonaLaunch, type PersonaLaunch } from "./persona.js";  // r51+: server-side personas (the signed persona token)
@@ -1846,8 +1846,14 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
   const launchToken = lease?.bindLaunch();
-  // The caller's env last of the base, the SDK's own variables after it (it needs them to launch).
-  const env = { ...serveBaseEnv(inheritEnv, callerEnv as Record<string, string | number | boolean> | undefined, licenseFallback), ...(withShaderDialect(shaderDialect, fontLaunchEnv(exe, undefined, engineArgs, fontDirList), engineArgs) ?? {}), ...(lease ? { CLEARCOTE_RUN_TOKEN: lease.token, ...(launchToken ? { CLEARCOTE_RUN_TOKEN_FILE: launchToken.file } : {}) } : {}) };
+  // The caller's env last of the base, the SDK's own variables after it (it needs them to launch). Fonts, locale and
+  // shader dialect are added to that base, not through fontLaunchEnv(), which starts again from all of process.env.
+  const baseEnv = {
+    ...serveBaseEnv(inheritEnv, callerEnv as Record<string, string | number | boolean> | undefined, licenseFallback),
+    ...linuxFontEnv(exe, fontDirList, engineArgs),  // Linux: FONTCONFIG_FILE -> bundled font clones (no-op elsewhere)
+    ...linuxLocaleEnv(engineArgs),  // Linux: UI locale from --lang (no-op elsewhere)
+  };
+  const env = { ...(withShaderDialect(shaderDialect, baseEnv, engineArgs) ?? baseEnv), ...(lease ? { CLEARCOTE_RUN_TOKEN: lease.token, ...(launchToken ? { CLEARCOTE_RUN_TOKEN_FILE: launchToken.file } : {}) } : {}) };
   // Launched DIRECTLY (no Playwright) => no --enable-automation => navigator.webdriver stays false.
   // Wrap in winAvRetry so a just-extracted binary survives the Windows SxS/AV first-launch race
   // ("spawn UNKNOWN"), same as launch(): warm + back off + retry, then recover from a fresh copy.

@@ -4,8 +4,8 @@ By default the browser inherits this process's whole environment, as any child p
 application that embeds the SDK (an AI agent, a CI job) may hold API keys and other credentials in
 its environment that a browser has no use for, so ``serve(inherit_env=False)`` passes only the
 variables a browser needs to run: system paths, the user's home and temp folders, display, locale
-and font settings. The SDK's own variables (run token, fonts, persona) are added after this, and a
-caller's ``env={...}`` on top of that, so nothing the browser needs from the SDK is lost.
+and font settings. A caller's ``env={...}`` is added to that, and the SDK's own variables (run token,
+fonts, persona) after it, so nothing the browser needs from the SDK is lost.
 """
 from __future__ import annotations
 
