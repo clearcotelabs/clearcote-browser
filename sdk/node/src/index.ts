@@ -97,6 +97,7 @@ import {
 } from "./geometry.js";
 import { acquireLease, resolveLicenseKey, withRunToken, STALE_TOKEN_REFUSAL, type LicenseOptions, type LeaseSession } from "./license.js";
 import { offlineKeyPath, requireOfflineBinary } from "./offline.js";
+import { checkEnvOptions, serveBaseEnv } from "./childenv.js";
 export { OfflineKeyError, offlineLease, loadOfflineKey, OFFLINE_KEY_ENV } from "./offline.js";
 import { Cloud, cloudRequested, launchCloud, verifyWebhook, type CloudLaunchOptions, type CloudProfile } from "./cloud.js";
 import { dockerRequested, launchDocker, type DockerOption } from "./docker.js";
@@ -809,12 +810,12 @@ async function applyProfileAuto(
   profile: unknown,
   fingerprint: FingerprintOptions,
   exe: string,
-  o: { quiet?: boolean; licenseKey?: string; licenseApiBase?: string; profileSelect?: AutoOptions },
+  o: { quiet?: boolean; licenseKey?: string; licenseApiBase?: string; profileSelect?: AutoOptions; licenseFallback?: boolean },
 ): Promise<void> {
   if (profile !== "auto" || isFingerprintPassthrough(fingerprint.fingerprint)) return;
   await applyAutoProfile(fingerprint, exe, {
     quiet: o.quiet,
-    licenseKey: resolveLicenseKey(o.licenseKey),
+    licenseKey: o.licenseFallback === false ? o.licenseKey?.trim() || undefined : resolveLicenseKey(o.licenseKey),
     // The profile service lives on the same backend as licensing, so a caller who overrode
     // one has overridden both; profilesource still prefers CLEARCOTE_PROFILE_API when set.
     apiBase: o.licenseApiBase,
@@ -1562,6 +1563,19 @@ export interface ServeOptions extends LaunchOptions {
    * headed, and when `args` carries a window or display switch (the caller then owns geometry).
    */
   windowSize?: { width: number; height: number };
+  /**
+   * true (default): the browser inherits this process's whole environment. false: only the variables a
+   * browser needs (system paths, home and temp folders, display, locale, fonts; see ./childenv.ts), so
+   * credentials an embedding application keeps in its environment never reach the browser. The SDK's own
+   * variables are added either way. `env` adds the caller's own variables on top.
+   */
+  inheritEnv?: boolean;
+  /**
+   * true (default): with no `licenseKey` / `offlineKey` the SDK looks for one in CLEARCOTE_LICENSE_KEY /
+   * CLEARCOTE_OFFLINE_KEY and ~/.clearcote/license.key. false: only the key passed here counts, so a caller
+   * that has none runs the free engine; a run token inherited from the environment is dropped too.
+   */
+  licenseFallback?: boolean;
 }
 
 /**
@@ -1641,6 +1655,8 @@ export class Server {
 }
 
 /** serve() as root on Linux needs --no-sandbox (unless the caller already passed it). */
+export { browserEnv } from "./childenv.js";
+
 export function serveNeedsNoSandbox(platform: string, uid: number | undefined, args: string[]): boolean {
   return platform === "linux" && uid === 0 && !args.includes("--no-sandbox");
 }
@@ -1710,8 +1726,12 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
     windowSize,
     humanize: _humanize, // Playwright-only; not applicable to a direct launch
     showCursor: _showCursor,
+    inheritEnv = true,
+    licenseFallback = true,
+    env: callerEnv,  // launch() hands it to Playwright; serve() starts the browser itself
     ...launchOpts
   } = options;
+  checkEnvOptions(inheritEnv, callerEnv, licenseFallback);
   if (windowSize !== undefined) {
     const ok = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 100 && v <= 10000;
     if (!windowSize || !ok(windowSize.width) || !ok(windowSize.height)) {
@@ -1740,14 +1760,17 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   const geo = geoApplied.geo;
   // A rotating proxy changes the exit per connection; checked alongside the launch, awaited at the end.
   const egressDrift = startEgressDriftCheck(proxyOpt, geo?.ip ?? undefined, quiet);
-  requireOfflineBinary(offlineKey, exeOption);  // offline mode never downloads (./offline.ts)
-  const offline = !!offlineKeyPath(offlineKey);
+  // licenseFallback: false -> only a key passed in counts; none from the environment or ~/.clearcote.
+  const keyEnv = licenseFallback ? process.env : { CLEARCOTE_BINARY: process.env.CLEARCOTE_BINARY };
+  requireOfflineBinary(offlineKey, exeOption, keyEnv);  // offline mode never downloads (./offline.ts)
+  const offline = !!offlineKeyPath(offlineKey, keyEnv);
+  const noKey = !licenseFallback && !licenseKey?.trim() && !offline;
   // Offline: no PRO selection (it would ask the server which build to fetch), and nothing that downloads.
-  const pro = offline ? undefined : proSelector(licenseKey, licenseApiBase);
+  const pro = offline || noKey ? undefined : proSelector(licenseKey, licenseApiBase);
   const exe = await executablePath(offline ? { executablePath: exeOption, quiet } : { executablePath: exeOption, version, autoUpdate, cacheDir, quiet, releaseChannel, pro });  // capability-gated proxy route
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
-  await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
+  await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect, licenseFallback });
   // No touch screen on a new profile folder that claims Windows (./touchmode.ts); asked before the noise mode and the
   // schema are remembered, which would make the folder look known.
   if (resolveNoPersonaTouch(fingerprint as Record<string, unknown>, uddOption ?? null, { args: userArgs, quiet })) fingerprint.maxTouchPoints = 0;
@@ -1816,13 +1839,15 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   cdpArgs.push(...widevineCdm);
 
   // License (opt-in): check out a concurrency slot + inject CLEARCOTE_RUN_TOKEN. Inert in free mode.
-  const lease = await acquireLease({
-    licenseKey, licenseApiBase, offlineKey, quiet, sdkVersion: SDK_VERSION, licenseThroughProxy, proxy: proxyOpt,
+  // licenseFallback: false -> a lease only for a key passed in (acquireLease reads no environment then).
+  const lease = noKey ? null : await acquireLease({
+    licenseKey, licenseApiBase, offlineKey, licenseFallback, quiet, sdkVersion: SDK_VERSION, licenseThroughProxy, proxy: proxyOpt,
     // resolved lazily on cold checkout only (never per launch); telemetry, never gates the lease
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
   const launchToken = lease?.bindLaunch();
-  const env = { ...process.env, ...(withShaderDialect(shaderDialect, fontLaunchEnv(exe, undefined, engineArgs, fontDirList), engineArgs) ?? {}), ...(lease ? { CLEARCOTE_RUN_TOKEN: lease.token, ...(launchToken ? { CLEARCOTE_RUN_TOKEN_FILE: launchToken.file } : {}) } : {}) };
+  // The caller's env last of the base, the SDK's own variables after it (it needs them to launch).
+  const env = { ...serveBaseEnv(inheritEnv, callerEnv as Record<string, string | number | boolean> | undefined, licenseFallback), ...(withShaderDialect(shaderDialect, fontLaunchEnv(exe, undefined, engineArgs, fontDirList), engineArgs) ?? {}), ...(lease ? { CLEARCOTE_RUN_TOKEN: lease.token, ...(launchToken ? { CLEARCOTE_RUN_TOKEN_FILE: launchToken.file } : {}) } : {}) };
   // Launched DIRECTLY (no Playwright) => no --enable-automation => navigator.webdriver stays false.
   // Wrap in winAvRetry so a just-extracted binary survives the Windows SxS/AV first-launch race
   // ("spawn UNKNOWN"), same as launch(): warm + back off + retry, then recover from a fresh copy.

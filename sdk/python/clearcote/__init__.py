@@ -230,7 +230,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.73.2"
+__version__ = "0.74.0"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
@@ -1262,7 +1262,11 @@ def _acquire_lease_from_kwargs(kwargs):
     """
     # Offline mode (offline_key= / CLEARCOTE_OFFLINE_KEY): no licence calls and no download; the key's token
     # is the run token and the binary comes from the offline bundle (_offline.py).
-    off = _offline.offline_lease(kwargs.pop("offline_key", None), quiet=kwargs.get("quiet", False))
+    # license_fallback=False: only a key passed in counts; none in the environment or ~/.clearcote.
+    license_fallback = _license_fallback_option(kwargs)
+    offline_key = kwargs.pop("offline_key", None)
+    off = (_offline.offline_lease(offline_key, quiet=kwargs.get("quiet", False))
+           if offline_key or license_fallback else None)
     if off is not None:
         for k in ("license_key", "license_api_base", "license_through_proxy"):
             kwargs.pop(k, None)
@@ -1274,8 +1278,12 @@ def _acquire_lease_from_kwargs(kwargs):
     license_api_base = kwargs.pop("license_api_base", None)
     # Stash the effective license (explicit > env > file) so _prepare selects the
     # PRO (gated) binary with the SAME key: licensed run -> gated build, free -> public.
-    key = resolve_license_key(license_key)
+    key = resolve_license_key(license_key) if license_fallback else _explicit_license_key(license_key)
     kwargs["_cc_pro"] = (key, license_api_base) if key else None
+    if not key and not license_fallback:
+        kwargs.pop("license_through_proxy", None)
+        kwargs["_cc_lease"] = None
+        return None  # free mode: acquire_lease(None) would read CLEARCOTE_LICENSE_KEY
     # Telemetry split: sdk_version = the SDK PACKAGE version; engine_version = the resolved browser
     # build (respecting version="150"/"latest"/exact). The engine resolve is deferred behind a lambda
     # so the catalog is only consulted on a cold checkout (not on every launch that reuses the token).
@@ -1283,7 +1291,7 @@ def _acquire_lease_from_kwargs(kwargs):
     # license_through_proxy: checkout/heartbeat/checkin through the launch's own proxy.
     license_through_proxy = kwargs.pop("license_through_proxy", None)
     lease = acquire_lease(
-        license_key=license_key, api_base=license_api_base,
+        license_key=key if not license_fallback else license_key, api_base=license_api_base,
         sdk_version=__version__, quiet=kwargs.get("quiet", False),
         engine_version=lambda: resolved_engine_version(version_sel, has_license=bool(key)),
         license_through_proxy=license_through_proxy, proxy=kwargs.get("proxy"),
@@ -1299,13 +1307,27 @@ def _acquire_lease_from_kwargs(kwargs):
 def _adopt_license_kwargs(kwargs, lease):
     """Consume the licence kwargs exactly as :func:`_acquire_lease_from_kwargs` would, but reuse
     ``lease`` instead of checking out a second concurrency slot. Used by the nested host probe."""
+    license_fallback = _license_fallback_option(kwargs)
     kwargs.pop("offline_key", None)
     license_key = kwargs.pop("license_key", None)
     license_api_base = kwargs.pop("license_api_base", None)
     kwargs.pop("license_through_proxy", None)
-    key = resolve_license_key(license_key)
+    key = resolve_license_key(license_key) if license_fallback else _explicit_license_key(license_key)
     kwargs["_cc_pro"] = (key, license_api_base) if key else None
     return lease
+
+
+def _license_fallback_option(kwargs):
+    """Pop ``license_fallback`` (default True: look for a key in the environment and ~/.clearcote)."""
+    value = kwargs.pop("license_fallback", True)
+    if not isinstance(value, bool):
+        raise TypeError("license_fallback must be True or False")
+    return value
+
+
+def _explicit_license_key(license_key):
+    """The key the caller passed, and nothing else: ``license_fallback=False``."""
+    return license_key.strip() if isinstance(license_key, str) and license_key.strip() else None
 
 
 def _prepare_or_release(kwargs, lease):

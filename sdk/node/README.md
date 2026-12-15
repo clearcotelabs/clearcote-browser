@@ -135,6 +135,18 @@ smaller window (clamped to the work area), or your own `--window-size` / `--scre
 opt out. On an engine with persona windows a seeded `serve()` opens the persona's own window instead
 (see [Window geometry](#window-geometry-the-personas-own-window)); `windowSize` still wins.
 
+**Embedding `serve()` in an application that holds secrets.** The browser inherits this process's
+environment, as any child process does. Pass `inheritEnv: false` to give it only what a browser needs
+(system paths, home and temp folders, display, locale, fonts), so API keys in your environment never
+reach it; `env: {...}` adds variables of your own. Pass `licenseFallback: false` so that only the
+`licenseKey` / `offlineKey` you pass counts: without one the free engine runs, and the SDK does not
+pick up `CLEARCOTE_LICENSE_KEY`, `CLEARCOTE_OFFLINE_KEY`, `~/.clearcote/license.key` or an inherited
+run token. Both are new in 0.74.0.
+
+```ts
+const srv = await serve({ licenseKey: userKey, inheritEnv: false, licenseFallback: false });
+```
+
 **Drive it from an AI agent (MCP).** Point Claude Desktop / Cursor / Cline at the
 [`clearcote-mcp`](https://github.com/clearcotelabs/clearcote-browser/tree/main/mcp) server
 (`npx -y clearcote-mcp` or `pip install clearcote-mcp`) — ~20 tools over one shared stealth browser.

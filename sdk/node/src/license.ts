@@ -1250,12 +1250,15 @@ export async function acquireLease(
     engineVersion?: string | (() => string | Promise<string>);
     /** The launch's proxy; used for the licence calls only when licenseThroughProxy is on. */
     proxy?: string | { server?: string; username?: string; password?: string } | null;
+    /** false: only the keys passed in count; none from the environment or ~/.clearcote (serve()). */
+    licenseFallback?: boolean;
   } = {},
 ): Promise<LeaseSession | null> {
+  const strict = opts.licenseFallback === false;
   // Offline mode: the key file's token is the run token; nothing is checked out (./offline.ts).
-  const off = offlineLease(opts.offlineKey, !!opts.quiet);
+  const off = strict && !opts.offlineKey?.trim() ? null : offlineLease(opts.offlineKey, !!opts.quiet);
   if (off) return off;
-  const licenseKey = resolveLicenseKey(opts.licenseKey);
+  const licenseKey = strict ? opts.licenseKey?.trim() || undefined : resolveLicenseKey(opts.licenseKey);
   if (!licenseKey) return null; // free mode — inert
 
   const route = leaseRoute(opts);

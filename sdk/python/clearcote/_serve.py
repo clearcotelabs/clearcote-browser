@@ -192,6 +192,15 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
                       screen. Default: the whole work area (a maximized window). Ignored when headed,
                       and when ``args`` carries a window or display switch (the caller then owns
                       geometry).
+    ``inherit_env``   True (default): the browser inherits this process's whole environment. False: only
+                      the variables a browser needs (system paths, home and temp folders, display, locale,
+                      fonts; see ``_childenv``), so credentials an embedding application keeps in its
+                      environment never reach the browser. The SDK's own variables are added either way.
+    ``env``           extra variables for the browser, added last (they win).
+    ``license_fallback`` True (default): with no ``license_key`` / ``offline_key`` the SDK looks for one in
+                      CLEARCOTE_LICENSE_KEY / CLEARCOTE_OFFLINE_KEY and ~/.clearcote/license.key. False: only
+                      the key passed here counts, so a caller that has none runs the free engine; a run token
+                      inherited from the environment is dropped too.
     All other kwargs (fingerprint, platform, proxy, geoip, timezone, ...) are the persona options
     ``launch()`` accepts.
     """
@@ -202,7 +211,12 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
     from ._launchopts import serve_infobar_args, serve_needs_no_sandbox
     from ._shaderdialect import resolve_shader_dialect, shader_dialect_env
     from ._warnings import emit_warnings, serve_exposure_warnings
+    from ._childenv import check_env_options, serve_base_env
 
+    inherit_env = kwargs.pop("inherit_env", True)
+    caller_env = kwargs.pop("env", None)  # launch() hands it to Playwright; serve() starts the browser itself
+    check_env_options(inherit_env, caller_env)  # before a lease or a temp dir exists
+    license_fallback = kwargs.get("license_fallback", True)  # popped by _acquire_lease_from_kwargs
     window_size = validate_window_size(window_size)
     light_stealth = bool(kwargs.get("light_stealth"))
 
@@ -267,7 +281,8 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
         cdp.extend(geometry["args"])
 
     launch_token = lease.bind_launch() if lease else None  # (file, release) or None; r23+ opt-in
-    env = dict(os.environ)
+    # The caller's env= last of the base, the SDK's own variables after it (it needs them to launch).
+    env = serve_base_env(inherit_env, caller_env, keep_run_token=bool(license_fallback))
     env.update(linux_font_env(exe, font_dirs, args))  # Linux: FONTCONFIG_FILE -> bundled font clones (no-op elsewhere)
     env.update(linux_locale_env(args))  # Linux: UI locale from --lang (no-op elsewhere)
     # Windows claim on a non-Windows host -> HLSL from WEBGL_debug_shaders, as launch() does.
