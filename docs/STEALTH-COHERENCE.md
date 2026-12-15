@@ -92,8 +92,8 @@ Five of the six Canvas/WebGL/WebGPU rows above are unconditionally `REQUIRED`;
 the public audit, CI does not turn a missing context, failed PNG decode, absent
 WebGL2 PBO path, or unavailable WebGPU adapter into a passing N/A result. A
 release runner must exercise every path. Missing coverage blocks the release in
-the same way as a byte mismatch. The gate offers Chromium's software WebGPU adapter
-(`--use-webgpu-adapter=swiftshader`), so a GPU-less runner still exercises the WebGPU path.
+the same way as a byte mismatch. The gate launches with `--enable-unsafe-webgpu --ignore-gpu-blocklist`: on a GPU-less runner
+Chromium's GPU blocklist would otherwise turn WebGPU off, and the WebGPU path would never execute.
 
 ### Current known gaps
 

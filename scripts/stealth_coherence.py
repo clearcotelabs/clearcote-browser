@@ -514,10 +514,11 @@ def run_gate(binary, seed, platform, headed, baseline):
         "--fingerprint-brand=chrome",
         "--no-sandbox", "--no-first-run", "--no-default-browser-check",
         "--disable-blink-features=AutomationControlled",
-        # A GPU-less runner (GitHub's windows-latest) has no WebGPU adapter, so the WebGPU readback check
-        # could never execute there. Offer Chromium's software (SwiftShader) adapter: on a machine with a
-        # GPU the hardware adapter still wins, and the check still fails if no adapter appears at all.
-        "--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-webgpu-adapter=swiftshader",
+        # GitHub's windows-latest has no GPU: Chromium's GPU blocklist then turns WebGPU off, so the WebGPU
+        # readback check could never execute there. With the blocklist ignored the runner gets a D3D12
+        # adapter (measured 2026-12-15); a machine with a GPU keeps its own adapter, and the check still
+        # fails if no adapter appears at all.
+        "--enable-unsafe-webgpu", "--ignore-gpu-blocklist",
     ]
     out = {"binary": binary, "seed": str(seed), "platform": platform, "stamp": time.strftime("%Y%m%d_%H%M%S")}
 
