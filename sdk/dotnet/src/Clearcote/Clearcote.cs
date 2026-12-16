@@ -177,6 +177,7 @@ public static partial class Clearcote
         DropAutoWebrtcIp(options, prepared.Geo);  // proxy without a UDP relay: no looked-up WebRTC IP
         // LocalProfile = "auto": a captured fingerprint for this host, once the binary is known (ProfileAuto.ApplyAsync).
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
+        var hostFonts = HostFonts.ForLaunch(options, null);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         NoiseMode.Apply(options, null, exe);  // one noise per profile for a new folder, the remembered mode for a known one
         SchemaMode.Apply(options, null, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease
@@ -190,7 +191,7 @@ public static partial class Clearcote
         // before the browser; its bypass-list override is an engine arg, so it is known now.
         var reqUpstream = proxy is null ? RequestProxy.RequestProxyUpstream(options.Proxy, proxyArgs) : null;
         if (reqUpstream is not null) proxyArgs.AddRange(RequestProxy.RequestProxyArgs(proxyArgs));
-        var args = AssembleArgs(Agent.WithPersona(options), ExtensionAndPortableArgs(options),
+        var args = AssembleArgs(Agent.WithPersona(options, hostFonts), ExtensionAndPortableArgs(options),
             proxyArgs, options.DisablePrivacySandbox, options.WebrtcIp, options.Args ?? Array.Empty<string>(), options.Proxy, options.Socks5Udp,
             Extras(options, exe, headed: options.Headless == false, prepared.Geo));
         EmitCoherenceWarnings(options, exe, args, options.Headless, PassThroughDevtools(options.PlaywrightLaunchOptions), userAgent: null);
@@ -364,6 +365,7 @@ public static partial class Clearcote
         DropAutoWebrtcIp(options, prepared.Geo);  // proxy without a UDP relay: no looked-up WebRTC IP
         // LocalProfile = "auto": a captured fingerprint for this host, once the binary is known (ProfileAuto.ApplyAsync).
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
+        var hostFonts = HostFonts.ForLaunch(options, userDataDir);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         TouchMode.Apply(options, userDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, userDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
         SchemaMode.Apply(options, userDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
@@ -400,7 +402,7 @@ public static partial class Clearcote
         // As LaunchAsync: the request API reaches the proxy through a local forwarder (RequestProxy).
         var reqUpstream = proxy is null ? RequestProxy.RequestProxyUpstream(options.Proxy, proxyArgs) : null;
         if (reqUpstream is not null) proxyArgs.AddRange(RequestProxy.RequestProxyArgs(proxyArgs));
-        var args = AssembleArgs(Agent.WithPersona(options), ExtensionAndPortableArgs(options),
+        var args = AssembleArgs(Agent.WithPersona(options, hostFonts), ExtensionAndPortableArgs(options),
             proxyArgs, options.DisablePrivacySandbox, options.WebrtcIp, userArgs, options.Proxy, options.Socks5Udp,
             Extras(options, exe, headed: options.Headless == false, prepared.Geo));
         EmitCoherenceWarnings(options, exe, args, options.Headless, PassThroughDevtools(options.PlaywrightContextOptions),
@@ -533,6 +535,7 @@ public static partial class Clearcote
         DropAutoWebrtcIp(options, prepared.Geo);  // proxy without a UDP relay: no looked-up WebRTC IP
         // LocalProfile = "auto": a captured fingerprint for this host, once the binary is known (ProfileAuto.ApplyAsync).
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
+        var hostFonts = HostFonts.ForLaunch(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         TouchMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
         SchemaMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
@@ -549,7 +552,7 @@ public static partial class Clearcote
             Console.Error.WriteLine(RequestProxy.ServeWarning);
         // serve launches the binary directly, so Playwright's SwiftShader default is never added; the
         // blocklist rule still applies to a headed endpoint and on Windows.
-        var engineArgs = AssembleArgs(Agent.WithPersona(options), ExtensionAndPortableArgs(options),
+        var engineArgs = AssembleArgs(Agent.WithPersona(options, hostFonts), ExtensionAndPortableArgs(options),
             proxyArgs, options.DisablePrivacySandbox, options.WebrtcIp, options.Args ?? Array.Empty<string>(), options.Proxy, options.Socks5Udp,
             Extras(options, exe, headed: options.Headless == false, prepared.Geo, viaPlaywright: false));
 
