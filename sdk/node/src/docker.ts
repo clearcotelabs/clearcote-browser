@@ -58,6 +58,7 @@ import { applyGeoipMode, dropAutoWebrtcIp, geoipMode, type GeoFillable } from ".
 import { installHumanize, installHumanizeOnContext } from "./humanize.js";
 import { RUNTIME_BINDINGS_SWITCH, STOCK_RUNTIME_SWITCH, runtimeBindingsWanted, stockRuntimeWanted } from "./launchopts.js";
 import { resolveLicenseKey } from "./license.js";
+import { quietPlaywrightEvents } from "./pwevents.js";
 import { nativeMacosSupported } from "./release.js";
 
 export const DEFAULT_REPOSITORY = "teamflatearth/clearcote";
@@ -938,6 +939,7 @@ export async function launchDocker(options: Record<string, unknown>): Promise<Br
     const connect: Record<string, unknown> = { timeout: CONNECT_TIMEOUT_MS };
     for (const k of ["timeout", "slowMo"]) if (options[k] != null) connect[k] = options[k];
     const browser = await chromium.connectOverCDP(container.endpoint, connect as { timeout?: number; slowMo?: number });
+    quietPlaywrightEvents(browser);
     const origClose = browser.close.bind(browser);
     disconnect = () => origClose();
     const info: DockerContainer = { id: container.id, image: container.image, endpoint: container.endpoint, serveProtocol: container.serveProtocol };

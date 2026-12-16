@@ -253,7 +253,9 @@ def _playwright():
                 "clearcote requires Playwright. Install it with:\n    pip install playwright\n"
                 "(You do NOT need 'playwright install' — Clearcote uses its own browser binary.)"
             ) from exc
-        _pw = sync_playwright().start()
+        from ._pwevents import quiet_driver
+        with quiet_driver():
+            _pw = sync_playwright().start()
         atexit.register(_stop_quietly, _pw)
     return _pw
 
