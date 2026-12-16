@@ -206,7 +206,9 @@ def _install_headless_geometry(browser, args=None, geom=None):
 
 async def _start_driver():
     from playwright.async_api import async_playwright
-    return await async_playwright().start()
+    from ._pwevents import quiet_driver
+    with quiet_driver():
+        return await async_playwright().start()
 
 
 async def _launch_attempt_async(do_launch, exe):

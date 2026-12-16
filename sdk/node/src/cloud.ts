@@ -37,6 +37,7 @@ import { installHumanize, installHumanizeOnContext } from "./humanize.js";
 import { humanizePayload, resolveHumanize, type HumanizeSetting } from "./hzoptions.js";
 import { warnRuntimeBindingsCloud, warnStockRuntimeCloud } from "./launchopts.js";
 import { toProxySpec } from "./net.js";
+import { quietPlaywrightEvents } from "./pwevents.js";
 
 export const DEFAULT_API_URL = "https://www.clearcotelabs.com";
 
@@ -1146,6 +1147,7 @@ export async function launchCloud(options: Record<string, unknown>, persistent =
   let disconnect: (() => Promise<void>) | null = null;
   try {
     const browser = await chromium.connectOverCDP(connectUrlOf(created), connect as { timeout?: number; slowMo?: number });
+    quietPlaywrightEvents(browser);
     const origClose = browser.close.bind(browser);
     disconnect = () => origClose();
     const info = Object.fromEntries(Object.entries(created).filter(([k]) => k !== "connectUrl"));

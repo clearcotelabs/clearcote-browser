@@ -42,7 +42,9 @@ await browser.CloseAsync();
 
 `--enable-automation` is dropped (so `navigator.webdriver` stays `false`), QUIC/HTTP-3 is disabled when a
 proxy is set, the Privacy-Sandbox APIs are turned off, and WebRTC defaults to deny-non-proxied-UDP — all
-automatically.
+automatically. Playwright marks the element it acts on with DOM events of a fixed name, such as
+`__playwright_mark_target__`, which any page can listen for; the driver the SDK starts gets random names
+instead, tracing included (a driver you start yourself with `Playwright.CreateAsync()` is not covered).
 
 ## Through a proxy
 
@@ -598,6 +600,7 @@ different family from the one you expected (`claimedGpu`), with a warning per fi
 `CLEARCOTE_HUMANIZE_ENGINE_CLICKS`, `CLEARCOTE_HUMANIZE_ENGINE_EXT`, `CLEARCOTE_HUMANIZE_SCORE`,
 `CLEARCOTE_HUMANIZE_SCORE_FILE`,
 `CLEARCOTE_CACHE`, `CLEARCOTE_AUTO_UPDATE`, `CLEARCOTE_STOCK_RUNTIME`, `CLEARCOTE_RUNTIME_BINDINGS`, `CLEARCOTE_PERSONA_ENV`,
+`CLEARCOTE_KEEP_PLAYWRIGHT_EVENTS` (`1` leaves Playwright's page events their fixed names),
 `CLEARCOTE_FONT_DIRS`, `CLEARCOTE_FALLBACK_FONT_DIRS`, `CLEARCOTE_GEOIP_TIMEOUT_SECONDS`, `CLEARCOTE_GEOIP_ECHO_URL`,
 `CLEARCOTE_GEOIP_IPAPI`, `CLEARCOTE_NO_WARN`, `CLEARCOTE_WIDEVINE`, `CLEARCOTE_WIDEVINE_DIR`,
 `CLEARCOTE_WIDEVINE_TIMEOUT_SECONDS`, `CLEARCOTE_HUMANIZE_TYPO_RATE` (the humanized typing's slip rate, 0-1,

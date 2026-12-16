@@ -490,6 +490,10 @@ Every `launch()` already does, with no extra options:
 - **drops Playwright's `--enable-automation`** so the engine's `AutomationControlled` feature stays
   off (it otherwise flips `navigator.webdriver`-adjacent tells). Pass your own `ignore_default_args`
   to override.
+- **renames Playwright's page events**. Playwright marks the element it acts on with DOM events of a fixed
+  name, such as `__playwright_mark_target__`, which any page can listen for. The driver the SDK starts gets
+  random names instead, tracing included. `CLEARCOTE_KEEP_PLAYWRIGHT_EVENTS=1` leaves them as they are. A
+  driver you start yourself with `sync_playwright()` is not covered.
 - **disables QUIC/HTTP-3 when a proxy is set**, so no UDP egresses around the proxy (a SOCKS5/HTTP
   proxy carries only TCP) — coherent with proxied Chrome.
 - prints a one-line **coherence warning** to stderr for incoherent option combos it can't auto-fix

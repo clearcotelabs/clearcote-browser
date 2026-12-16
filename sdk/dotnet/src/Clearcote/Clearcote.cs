@@ -24,7 +24,7 @@ public static partial class Clearcote
     {
         if (_pw is not null) return _pw;
         await PwLock.WaitAsync().ConfigureAwait(false);
-        try { return _pw ??= await Playwright.CreateAsync().ConfigureAwait(false); }
+        try { return _pw ??= await PwEvents.StartAsync(() => Playwright.CreateAsync()).ConfigureAwait(false); }
         finally { PwLock.Release(); }
     }
 

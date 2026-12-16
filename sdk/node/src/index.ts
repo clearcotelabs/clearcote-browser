@@ -16,6 +16,7 @@
 // hand-off and webhooks.
 
 import { chromium } from "playwright-core";
+import { quietPlaywrightEvents } from "./pwevents.js";
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
@@ -1282,6 +1283,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
       args: finalArgs,
     });
   }, exe))), launchToken).catch(closeOnFailure(reqRoute));
+  quietPlaywrightEvents(browser); // before anything runs in a page
   if (reqRoute) browser.on("disconnected", () => { void reqRoute.proxy.close(); });
   // Release the concurrency slot + remove the run-token file when the browser closes.
   if (lease) browser.on("disconnected", () => { void lease.stop(); launchToken?.release(); });
@@ -1495,6 +1497,7 @@ async function launchLocalPersistentContextNow(
     await reqRoute?.proxy.close().catch(() => {});
     throw e;
   }
+  quietPlaywrightEvents(context); // before anything runs in a page
   if (reqRoute) context.on("close", () => { void reqRoute.proxy.close(); });
   if (lease) context.on("close", () => { void lease.stop(); launchToken?.release(); });
   if (crlsetPlan) await crlsetPlan.wait(context);  // before anything touches the first tab: it must stay idle on about:blank
