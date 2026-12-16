@@ -8,7 +8,7 @@ import { eventRenamer, quietPlaywrightEvents } from "../src/pwevents.js";
 import { launch } from "../src/index.js";
 
 // Same subject as the Python suite (tests/test_pwevents.py) and PwEventsTests.cs.
-const NAMES = ["__playwright_mark_target__", "__playwright_reset_targets__", "__playwright_global_listeners_check__", "__playwright_snapshotter_global_listeners_check__"];
+const NAMES = ["__playwright_mark_target__", "__playwright_unmark_target__", "__playwright_reset_targets__", "__playwright_global_listeners_check__", "__playwright_snapshotter_global_listeners_check__"];
 const INJECTED = "_setupGlobalListenersRemovalDetection __playwright_mark_target__ __playwright_reset_targets__ __playwright_global_listeners_check__ __playwright_selected_";
 const SNAPSHOTTER = "__playwright_snapshotter_global_listeners_check__ __playwright_mark_target__ __playwright_target__";
 afterEach(() => vi.restoreAllMocks());

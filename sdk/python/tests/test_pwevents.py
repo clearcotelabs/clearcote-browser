@@ -14,15 +14,16 @@ import clearcote
 from clearcote import _pwevents
 from clearcote._pwevents import DRIVER_SCRIPT, driver_script_path, node_options, quiet_driver
 
-NAMES = ["__playwright_mark_target__", "__playwright_reset_targets__", "__playwright_target__",
-         "__playwright_global_listeners_check__", "__playwright_snapshotter_global_listeners_check__"]
+NAMES = ["__playwright_mark_target__", "__playwright_unmark_target__", "__playwright_reset_targets__",
+         "__playwright_target__", "__playwright_global_listeners_check__", "__playwright_snapshotter_global_listeners_check__"]
 LIVE = os.environ.get("CLEARCOTE_LIVE_ENGINE")
 
 
 def _node():
-    from playwright._impl._driver import compute_driver_executable
-    exe = compute_driver_executable()
-    return exe[0] if isinstance(exe, tuple) else exe
+    import playwright
+    driver = Path(playwright.__file__).parent / "driver"
+    bundled = driver / ("node.exe" if os.name == "nt" else "node")
+    return os.environ.get("PLAYWRIGHT_NODEJS_PATH") or str(bundled)
 
 
 def _run(tmp_path, source, options=None, folder="lib"):

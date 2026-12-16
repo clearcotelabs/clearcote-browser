@@ -57,7 +57,7 @@ public class PwEventsTests
     {
         if (string.IsNullOrEmpty(LiveExe)) return;
         const string html = "<!doctype html><h1 id=h>Shop</h1><button id=b>b</button><input id=i><script>window.seen=[];"
-            + "for(const n of ['__playwright_mark_target__','__playwright_reset_targets__','__playwright_global_listeners_check__'])"
+            + "for(const n of ['__playwright_mark_target__','__playwright_unmark_target__','__playwright_reset_targets__','__playwright_global_listeners_check__'])"
             + "addEventListener(n,(e)=>seen.push(e.type),true)</script>";
         var port = new Random().Next(20000, 40000);
         using var server = new HttpListener();
