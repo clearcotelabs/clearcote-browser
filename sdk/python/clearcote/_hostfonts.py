@@ -11,6 +11,9 @@ folder" moment as the touch choice, and remembered in <user data dir>/clearcote.
   - new folder (missing, empty, or no Chrome data yet, and nothing remembered by an earlier SDK): marked.
   - any other folder: never marked, so it launches exactly as before.
   - a launch without a folder is new by definition, as for the persona schema.
+The list grew after SDK 0.76: FULL_FONTS and FULL_WINDOWS11_FONTS hold fonts that genuine Chrome shows on the same PC and
+the first list left out. The same rule holds: a new folder also gets the key "hostFontsFull", and a folder marked without
+it keeps the first list.
 Left alone: a caller's own profile, light stealth, pass-through, no seed, a persona that does not claim Windows, a host
 that is not Windows (its fonts are stand-ins), and a new launch that pins the persona schema (the caller asks for a
 known earlier identity).
@@ -28,6 +31,7 @@ from ._schemamode import schema_in_args
 from ._touchmode import is_new_profile_folder
 
 HOST_FONTS_KEY = "hostFonts"
+FULL_LIST_KEY = "hostFontsFull"
 
 #: Every family Windows 10/11 and Microsoft Office install, less WINDOWS11_FACES (added for a Windows 11 claim).
 #: The bare "Segoe UI Variable" is absent on purpose: genuine Chrome on Windows 11 reports it missing.
@@ -72,10 +76,23 @@ WINDOWS_FONTS = (
     "Yu Gothic UI", "Yu Gothic UI Light", "Yu Gothic UI Semibold", "宋体", "微软雅黑", "ＭＳ ゴシック", "ＭＳ Ｐゴシック",
 )
 
+#: Added to the list after SDK 0.76, for profiles made since.
+FULL_FONTS = ("Copperplate Gothic Bold", "Dubai", "Dubai Light", "Dubai Medium")
 
-def windows_font_list(platform_version=None):
-    """The font list of a Windows persona that claims this UA-CH platformVersion (None = Windows 11)."""
-    return list(WINDOWS_FONTS) + (list(WINDOWS11_FACES) if claims_windows11(platform_version) else [])
+#: Likewise, for a persona that claims Windows 11.
+FULL_WINDOWS11_FONTS = (
+    "MingLiU_MSCS-ExtB", "細明體_MSCS-ExtB", "Nirmala Text", "Nirmala Text Semilight", "Sans Serif Collection",
+    "Segoe UI Variable Display Light", "Segoe UI Variable Small Light", "Segoe UI Variable Text Light",
+    "Segoe UI Variable Text Semibold", "SimSun-ExtG",
+)
+
+
+def windows_font_list(platform_version=None, full=True):
+    """The font list of a Windows persona that claims this UA-CH platformVersion (None = Windows 11). ``full`` False =
+    the first list, for a profile made before the fonts above were added."""
+    win11 = claims_windows11(platform_version)
+    out = list(WINDOWS_FONTS) + (list(WINDOWS11_FACES) if win11 else [])
+    return out + list(FULL_FONTS) + (list(FULL_WINDOWS11_FONTS) if win11 else []) if full else out
 
 
 def _read_state(user_data_dir):
@@ -92,12 +109,17 @@ def read_host_fonts(user_data_dir):
     return _read_state(user_data_dir).get(HOST_FONTS_KEY) is True
 
 
+def reads_full_list(user_data_dir):
+    """True when the folder shows the full list. No folder = a new launch, so it does."""
+    return not user_data_dir or _read_state(user_data_dir).get(FULL_LIST_KEY) is True
+
+
 def write_host_fonts(user_data_dir):
-    """Mark the folder, keeping any other keys in the file. Raises OSError on an unwritable folder."""
+    """Mark a new folder, full list included, keeping any other keys in the file. Raises OSError on an unwritable folder."""
     s = _read_state(user_data_dir)
     if s.get(HOST_FONTS_KEY) is True:
         return
-    s[HOST_FONTS_KEY] = True
+    s[HOST_FONTS_KEY] = s[FULL_LIST_KEY] = True
     with open(os.path.join(user_data_dir, PROFILE_STATE_FILE), "w", encoding="utf-8") as f:
         f.write(json.dumps(s, indent=1) + "\n")
 
@@ -134,10 +156,10 @@ def resolve_host_fonts(fp, user_data_dir, args=None, quiet=False, had_chrome_dat
     return persona_platform(fp) == "windows"
 
 
-def add_host_fonts(fp):
-    """Put the font list on ``fp`` in place, keeping whatever a local profile directory already gave this seed
-    (ensure_persona_fonts): those extra families are ones this persona may show when the host has them."""
+def add_host_fonts(fp, user_data_dir=None):
+    """Put the folder's font list (None = no folder) on ``fp`` in place, keeping whatever a local profile directory
+    already gave this seed (ensure_persona_fonts): those extra families are ones this persona may show when the host has them."""
     fonts = profile_fonts(fp["fingerprint_profile"]) if fp.get("fingerprint_profile") is not None else []
     have = {f.lower() for f in fonts}
-    fonts += [f for f in windows_font_list(fp.get("platform_version")) if f.lower() not in have]
+    fonts += [f for f in windows_font_list(fp.get("platform_version"), reads_full_list(user_data_dir)) if f.lower() not in have]
     fp["fingerprint_profile"] = {"fonts": {"detected": fonts}}

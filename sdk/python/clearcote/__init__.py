@@ -774,7 +774,7 @@ def _prepare(kwargs):
     if not passthrough:
         ensure_persona_fonts(fp, quiet=quiet or host_fonts)  # no "no local profiles" note: the list below covers it
     if host_fonts:
-        add_host_fonts(fp)
+        add_host_fonts(fp, noise_dir[0])
     # SOCKS5-with-credentials must go through --proxy-server (Playwright rejects creds in its SOCKS
     # proxy descriptor); resolve_proxy returns proxy=None for that case so we drop it from Playwright.
     # http(s)-with-credentials goes to the engine's --proxy-auth ONLY when the binary that will run

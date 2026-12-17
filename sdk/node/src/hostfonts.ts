@@ -11,6 +11,9 @@
 //   - new folder (missing, empty, or no Chrome data yet, and nothing remembered by an earlier SDK): marked.
 //   - any other folder: never marked, so it launches exactly as before.
 //   - a launch without a folder is new by definition, as for the persona schema.
+// The list grew after SDK 0.76: FULL_FONTS and FULL_WINDOWS11_FONTS hold fonts that genuine Chrome shows on the same PC and
+// the first list left out. The same rule holds: a new folder also gets the key "hostFontsFull", and a folder marked without
+// it keeps the first list.
 // Left alone: a caller's own profile, light stealth, pass-through, no seed, a persona that does not claim Windows, a host
 // that is not Windows (its fonts are stand-ins), and a new launch that pins the persona schema (the caller asks for a
 // known earlier identity).
@@ -26,6 +29,7 @@ import { WINDOWS11_FACES } from "./profileauto.js";
 import { personaPlatform, isFingerprintPassthrough } from "./fingerprint.js";
 
 export const HOST_FONTS_KEY = "hostFonts";
+export const FULL_LIST_KEY = "hostFontsFull";
 
 /** Every family Windows 10/11 and Microsoft Office install, less WINDOWS11_FACES (added for a Windows 11 claim).
  * The bare "Segoe UI Variable" is absent on purpose: genuine Chrome on Windows 11 reports it missing. */
@@ -70,11 +74,25 @@ export const WINDOWS_FONTS: readonly string[] = [
   "微软雅黑", "ＭＳ ゴシック", "ＭＳ Ｐゴシック",
 ];
 
-/** The font list of a Windows persona that claims this UA-CH platformVersion (unset = Windows 11). */
-export function windowsFontList(platformVersion?: unknown): string[] {
+/** Added to the list after SDK 0.76, for profiles made since. */
+export const FULL_FONTS: readonly string[] = ["Copperplate Gothic Bold", "Dubai", "Dubai Light", "Dubai Medium"];
+
+/** Likewise, for a persona that claims Windows 11. */
+export const FULL_WINDOWS11_FONTS: readonly string[] = [
+  "MingLiU_MSCS-ExtB", "細明體_MSCS-ExtB", "Nirmala Text", "Nirmala Text Semilight", "Sans Serif Collection",
+  "Segoe UI Variable Display Light", "Segoe UI Variable Small Light", "Segoe UI Variable Text Light",
+  "Segoe UI Variable Text Semibold", "SimSun-ExtG",
+];
+
+/** The font list of a Windows persona that claims this UA-CH platformVersion (unset = Windows 11). `full` false = the
+ * first list, for a profile made before the fonts above were added. */
+export function windowsFontList(platformVersion?: unknown, full = true): string[] {
   const v = platformVersion === undefined || platformVersion === null ? "" : String(platformVersion).trim();
   const win11 = v === "" || (/^\d+$/.test(v.split(".")[0]) && Number(v.split(".")[0]) >= 13);
-  return win11 ? [...WINDOWS_FONTS, ...WINDOWS11_FACES] : [...WINDOWS_FONTS];
+  return [
+    ...WINDOWS_FONTS, ...(win11 ? WINDOWS11_FACES : []),
+    ...(full ? FULL_FONTS : []), ...(full && win11 ? FULL_WINDOWS11_FONTS : []),
+  ];
 }
 
 function readState(userDataDir: string): Record<string, unknown> {
@@ -91,11 +109,17 @@ export function readHostFonts(userDataDir: string): boolean {
   return readState(userDataDir)[HOST_FONTS_KEY] === true;
 }
 
-/** Mark the folder, keeping any other keys in the file. Throws on an unwritable folder. */
+/** True when the folder shows the full list. No folder = a new launch, so it does. */
+export function readsFullList(userDataDir: string | null): boolean {
+  return !userDataDir || readState(userDataDir)[FULL_LIST_KEY] === true;
+}
+
+/** Mark a new folder, full list included, keeping any other keys in the file. Throws on an unwritable folder. */
 export function writeHostFonts(userDataDir: string): void {
   const s = readState(userDataDir);
   if (s[HOST_FONTS_KEY] === true) return;
   s[HOST_FONTS_KEY] = true;
+  s[FULL_LIST_KEY] = true;
   writeFileSync(join(userDataDir, PROFILE_STATE_FILE), JSON.stringify(s, null, 1) + "\n", "utf8");
 }
 
@@ -135,10 +159,10 @@ export function resolveHostFonts(
   return personaPlatform(fp as { platform?: string; fingerprint?: unknown }) === "windows";
 }
 
-/** `fp` with the font list when `on`. Applied to the engine arguments only, after the coherence warnings: those judge
- * what the caller asked for, and a font list the SDK added is not a captured profile. */
-export function withHostFonts<T extends object>(fp: T, on: boolean): T {
+/** `fp` with the folder's font list (null = no folder) when `on`. Applied to the engine arguments only, after the
+ * coherence warnings: those judge what the caller asked for, and a font list the SDK added is not a captured profile. */
+export function withHostFonts<T extends object>(fp: T, on: boolean, userDataDir: string | null): T {
   if (!on) return fp;
   const version = (fp as { platformVersion?: unknown }).platformVersion;
-  return { ...fp, fingerprintProfile: { fonts: { detected: windowsFontList(version) } } };
+  return { ...fp, fingerprintProfile: { fonts: { detected: windowsFontList(version, readsFullList(userDataDir)) } } };
 }

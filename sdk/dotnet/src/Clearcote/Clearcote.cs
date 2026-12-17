@@ -402,7 +402,7 @@ public static partial class Clearcote
         // As LaunchAsync: the request API reaches the proxy through a local forwarder (RequestProxy).
         var reqUpstream = proxy is null ? RequestProxy.RequestProxyUpstream(options.Proxy, proxyArgs) : null;
         if (reqUpstream is not null) proxyArgs.AddRange(RequestProxy.RequestProxyArgs(proxyArgs));
-        var args = AssembleArgs(Agent.WithPersona(options, hostFonts), ExtensionAndPortableArgs(options),
+        var args = AssembleArgs(Agent.WithPersona(options, hostFonts, userDataDir), ExtensionAndPortableArgs(options),
             proxyArgs, options.DisablePrivacySandbox, options.WebrtcIp, userArgs, options.Proxy, options.Socks5Udp,
             Extras(options, exe, headed: options.Headless == false, prepared.Geo));
         EmitCoherenceWarnings(options, exe, args, options.Headless, PassThroughDevtools(options.PlaywrightContextOptions),
@@ -552,7 +552,7 @@ public static partial class Clearcote
             Console.Error.WriteLine(RequestProxy.ServeWarning);
         // serve launches the binary directly, so Playwright's SwiftShader default is never added; the
         // blocklist rule still applies to a headed endpoint and on Windows.
-        var engineArgs = AssembleArgs(Agent.WithPersona(options, hostFonts), ExtensionAndPortableArgs(options),
+        var engineArgs = AssembleArgs(Agent.WithPersona(options, hostFonts, options.UserDataDir), ExtensionAndPortableArgs(options),
             proxyArgs, options.DisablePrivacySandbox, options.WebrtcIp, options.Args ?? Array.Empty<string>(), options.Proxy, options.Socks5Udp,
             Extras(options, exe, headed: options.Headless == false, prepared.Geo, viaPlaywright: false));
 
