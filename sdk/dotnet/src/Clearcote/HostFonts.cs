@@ -11,6 +11,9 @@
 //   - new folder (missing, empty, or no Chrome data yet, and nothing remembered by an earlier SDK): marked.
 //   - any other folder: never marked, so it launches exactly as before.
 //   - a launch without a folder is new by definition, as for the persona schema.
+// The list grew after SDK 0.76: FullFonts and FullWindows11Fonts hold fonts that genuine Chrome shows on the same PC and
+// the first list left out. The same rule holds: a new folder also gets the key "hostFontsFull", and a folder marked without
+// it keeps the first list.
 // Left alone: a caller's own profile, light stealth, pass-through, no seed, a persona that does not claim Windows, a host
 // that is not Windows (its fonts are stand-ins), and a new launch that pins the persona schema (the caller asks for a
 // known earlier identity).
@@ -25,6 +28,7 @@ namespace Clearcote;
 public static class HostFonts
 {
     public const string HostFontsKey = "hostFonts";
+    public const string FullListKey = "hostFontsFull";
 
     /// Every family Windows 10/11 and Microsoft Office install, less <see cref="Windows11Faces"/> (added for a Windows 11
     /// claim). The bare "Segoe UI Variable" is absent on purpose: genuine Chrome on Windows 11 reports it missing.
@@ -72,19 +76,47 @@ public static class HostFonts
         "微软雅黑", "ＭＳ ゴシック", "ＭＳ Ｐゴシック",
     };
 
+    /// Added to the list after SDK 0.76, for profiles made since.
+    public static readonly IReadOnlyList<string> FullFonts = new[]
+    {
+        "Copperplate Gothic Bold", "Dubai", "Dubai Light", "Dubai Medium",
+    };
+
+    /// Likewise, for a persona that claims Windows 11.
+    public static readonly IReadOnlyList<string> FullWindows11Fonts = new[]
+    {
+        "MingLiU_MSCS-ExtB", "細明體_MSCS-ExtB", "Nirmala Text", "Nirmala Text Semilight", "Sans Serif Collection",
+        "Segoe UI Variable Display Light", "Segoe UI Variable Small Light", "Segoe UI Variable Text Light",
+        "Segoe UI Variable Text Semibold", "SimSun-ExtG",
+    };
+
     /// The font list of a Windows persona that claims this UA-CH platformVersion (null = Windows 11).
-    public static string[] WindowsFontList(string? platformVersion = null)
-        => string.IsNullOrWhiteSpace(platformVersion) || ProfileAuto.ClaimsWindows11(platformVersion)
-            ? WindowsFonts.Concat(ProfileAuto.Windows11Faces).ToArray()
-            : WindowsFonts.ToArray();
+    public static string[] WindowsFontList(string? platformVersion = null) => WindowsFontList(platformVersion, full: true);
+
+    /// <paramref name="full"/> false = the first list, for a profile made before the fonts above were added.
+    public static string[] WindowsFontList(string? platformVersion, bool full)
+    {
+        var win11 = string.IsNullOrWhiteSpace(platformVersion) || ProfileAuto.ClaimsWindows11(platformVersion);
+        IEnumerable<string> list = WindowsFonts;
+        if (win11) list = list.Concat(ProfileAuto.Windows11Faces);
+        if (full) list = list.Concat(FullFonts);
+        if (full && win11) list = list.Concat(FullWindows11Fonts);
+        return list.ToArray();
+    }
 
     /// True when the folder carries the host-fonts marker.
-    public static bool Read(string userDataDir)
+    public static bool Read(string userDataDir) => Marked(userDataDir, HostFontsKey);
+
+    /// True when the folder shows the full list. No folder = a new launch, so it does.
+    public static bool ReadsFullList(string? userDataDir)
+        => string.IsNullOrEmpty(userDataDir) || Marked(userDataDir, FullListKey);
+
+    private static bool Marked(string userDataDir, string key)
     {
         try
         {
             var node = JsonNode.Parse(File.ReadAllText(Path.Combine(userDataDir, NoiseMode.ProfileStateFile))) as JsonObject;
-            return node?[HostFontsKey] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+            return node?[key] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -92,7 +124,7 @@ public static class HostFonts
         }
     }
 
-    /// Mark the folder, keeping any other keys in the file. Throws on an unwritable folder.
+    /// Mark a new folder, full list included, keeping any other keys in the file. Throws on an unwritable folder.
     public static void Write(string userDataDir)
     {
         var path = Path.Combine(userDataDir, NoiseMode.ProfileStateFile);
@@ -101,6 +133,7 @@ public static class HostFonts
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or JsonException) { }
         if (s[HostFontsKey] is JsonValue v && v.TryGetValue<bool>(out var old) && old) return;
         s[HostFontsKey] = true;
+        s[FullListKey] = true;
         File.WriteAllText(path, s.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
@@ -143,13 +176,13 @@ public static class HostFonts
     /// <see cref="Resolve"/> for the prepared copy of the options.
     internal static bool ForLaunch(LaunchOptions o, string? userDataDir) => Resolve(o, userDataDir, o.Args, o.Quiet);
 
-    /// A copy of the options with the font list when <paramref name="on"/>. Used for the engine arguments only: the
-    /// coherence warnings judge what the caller asked for, and a font list the SDK added is not a captured profile.
-    internal static FingerprintOptions With(FingerprintOptions o, bool on)
+    /// A copy of the options with the folder's font list (null = no folder) when <paramref name="on"/>. Used for
+    /// the engine arguments only: the coherence warnings judge what the caller asked for, and a font list the SDK added is not a captured profile.
+    internal static FingerprintOptions With(FingerprintOptions o, bool on, string? userDataDir)
     {
         if (!on) return o;
         var copy = o.Clone();
-        copy.FingerprintProfile = new { fonts = new { detected = WindowsFontList(o.PlatformVersion) } };
+        copy.FingerprintProfile = new { fonts = new { detected = WindowsFontList(o.PlatformVersion, ReadsFullList(userDataDir)) } };
         return copy;
     }
 }

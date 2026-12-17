@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { WINDOWS_FONTS, readHostFonts, resolveHostFonts, windowsFontList, withHostFonts } from "../src/hostfonts.js";
+import { FULL_FONTS, FULL_WINDOWS11_FONTS, WINDOWS_FONTS, readHostFonts, resolveHostFonts, windowsFontList, withHostFonts } from "../src/hostfonts.js";
 import { WINDOWS11_FACES } from "../src/profileauto.js";
 import { resolveNoPersonaTouch } from "../src/touchmode.js";
 import { resolveNoisePerProfile, PROFILE_STATE_FILE } from "../src/noisemode.js";
@@ -33,7 +33,7 @@ describe("resolveHostFonts", () => {
   it("marks a new folder and keeps its fonts after the browser's first run", () => {
     const d = join(fresh(), "new");
     expect(launch(win, d)).toBe(true);
-    expect(state(d)).toEqual({ hostFonts: true, noPersonaTouch: true, noise: "per-profile", schema: "9" });
+    expect(state(d)).toEqual({ hostFonts: true, hostFontsFull: true, noPersonaTouch: true, noise: "per-profile", schema: "9" });
     usedByChrome(d);
     expect(launch(win, d)).toBe(true);
   });
@@ -80,9 +80,31 @@ describe("the font list", () => {
     expect(WINDOWS_FONTS.length).toBe(224);
     expect(WINDOWS_FONTS).not.toContain("Segoe UI Variable");
     for (const f of ["Agency FB", "Century Gothic", "MS Outlook", "Calibri", "Leelawadee", "Microsoft Uighur"]) expect(WINDOWS_FONTS).toContain(f);
-    expect(windowsFontList().slice(-4)).toEqual([...WINDOWS11_FACES]);
-    expect(windowsFontList("19.0.0").slice(-4)).toEqual([...WINDOWS11_FACES]);
-    expect(windowsFontList("10.0.0")).toEqual([...WINDOWS_FONTS]);
+    const first = [...WINDOWS_FONTS, ...WINDOWS11_FACES];
+    for (const v of [undefined, "", "19.0.0"]) {
+      expect(windowsFontList(v, false)).toEqual(first);
+      expect(windowsFontList(v)).toEqual([...first, ...FULL_FONTS, ...FULL_WINDOWS11_FONTS]);
+    }
+    expect(windowsFontList("10.0.0", false)).toEqual([...WINDOWS_FONTS]);
+    expect(windowsFontList("10.0.0")).toEqual([...WINDOWS_FONTS, ...FULL_FONTS]);
+    expect(new Set(windowsFontList().map((f) => f.toLowerCase())).size).toBe(242);
+    expect(windowsFontList()).toHaveLength(242);
+    // What genuine Chrome showed and the first list hid on the same PC (2026-12-17).
+    for (const f of ["Sans Serif Collection", "Nirmala Text", "SimSun-ExtG", "MingLiU_MSCS-ExtB", "細明體_MSCS-ExtB"]) expect(windowsFontList()).toContain(f);
+  });
+
+  // SDK 0.75 and 0.76 marked a new folder hostFonts only: its fonts must not change under the user.
+  it("a folder from the first list keeps it", () => {
+    const fonts = (d: string | null) => (withHostFonts(win, true, d) as unknown as { fingerprintProfile: { fonts: { detected: string[] } } }).fingerprintProfile.fonts.detected;
+    const old = usedByChrome();
+    writeFileSync(join(old, PROFILE_STATE_FILE), JSON.stringify({ hostFonts: true, noise: "per-profile", schema: "9" }));
+    expect(launch(win, old)).toBe(true);
+    expect(state(old)).not.toHaveProperty("hostFontsFull");
+    expect(fonts(old)).toEqual(windowsFontList(undefined, false));
+    const made = join(fresh(), "new");
+    expect(launch(win, made)).toBe(true);
+    expect(fonts(made)).toEqual(windowsFontList());
+    expect(fonts(null)).toEqual(windowsFontList());
   });
 
   it("matches the Python and .NET lists", () => {
@@ -92,11 +114,15 @@ describe("the font list", () => {
     };
     expect(list("../../python/clearcote/_hostfonts.py", "WINDOWS_FONTS = (", "\n)")).toEqual([...WINDOWS_FONTS]);
     expect(list("../../dotnet/src/Clearcote/HostFonts.cs", "WindowsFonts = new[]", "};")).toEqual([...WINDOWS_FONTS]);
+    expect(list("../../python/clearcote/_hostfonts.py", "FULL_FONTS = (", ")\n")).toEqual([...FULL_FONTS]);
+    expect(list("../../dotnet/src/Clearcote/HostFonts.cs", "FullFonts = new[]", "};")).toEqual([...FULL_FONTS]);
+    expect(list("../../python/clearcote/_hostfonts.py", "FULL_WINDOWS11_FONTS = (", "\n)")).toEqual([...FULL_WINDOWS11_FONTS]);
+    expect(list("../../dotnet/src/Clearcote/HostFonts.cs", "FullWindows11Fonts = new[]", "};")).toEqual([...FULL_WINDOWS11_FONTS]);
   });
 
   it("goes to the engine only, and changes no other switch", () => {
-    expect(withHostFonts(win, false)).toBe(win);
-    const on = fingerprintArgs(withHostFonts(win, true));
+    expect(withHostFonts(win, false, null)).toBe(win);
+    const on = fingerprintArgs(withHostFonts(win, true, null));
     const p = on.filter((a) => a.startsWith("--fingerprint-profile="));
     expect(p).toHaveLength(1);
     expect(JSON.parse(gunzipSync(Buffer.from(p[0].slice(22), "base64")).toString("utf8"))).toEqual({ fonts: { detected: windowsFontList() } });

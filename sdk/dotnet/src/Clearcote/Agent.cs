@@ -147,10 +147,11 @@ public static class Agent
     }
 
     /// The persona switches followed by the agent's: the first argument of every launch's AssembleArgs.
-    /// <paramref name="hostFonts"/>: what <see cref="HostFonts.ForLaunch"/> said for this launch.
-    internal static List<string> WithPersona(LaunchOptions o, bool hostFonts = false)
+    /// <paramref name="hostFonts"/>: what <see cref="HostFonts.ForLaunch"/> said for this launch of
+    /// <paramref name="userDataDir"/> (null = no folder).
+    internal static List<string> WithPersona(LaunchOptions o, bool hostFonts = false, string? userDataDir = null)
     {
-        var args = Fingerprint.Args(HostFonts.With(o, hostFonts));
+        var args = Fingerprint.Args(HostFonts.With(o, hostFonts, userDataDir));
         args.AddRange(Args(o));
         return args;
     }

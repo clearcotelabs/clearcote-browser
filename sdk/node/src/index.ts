@@ -1250,7 +1250,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
     // resolved lazily on cold checkout only (never per launch); telemetry, never gates the lease
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
-  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, args ?? [], proxyOpt as PwProxy | undefined, socks5Udp,
+  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts, null)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, args ?? [], proxyOpt as PwProxy | undefined, socks5Udp,
     { exe, headed, quiet, allowThirdPartyCookies, transparentProxy, stockRuntimeArgs: stockArgs, runtimeBindingsArgs: bindArgs, directStun: directStunEligible(fingerprint, geoApplied, proxyOpt),
       playwrightIgnoreDefaultArgs: ((pwOptions as PlaywrightLaunchOptions).ignoreDefaultArgs as string[] | boolean | undefined) ?? null });
   // On Linux, point FONTCONFIG_FILE at the bundled metric-compatible clones (Segoe UI, Arial, …)
@@ -1457,7 +1457,7 @@ async function launchLocalPersistentContextNow(
     // resolved lazily on cold checkout only (never per launch); telemetry, never gates the lease
     engineVersion: () => resolvedEngineVersion(version, !!resolveLicenseKey(licenseKey)),
   });
-  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs, proxyOpt as PwProxy | undefined, socks5Udp,
+  const engineArgs = assembleArgs(fingerprintArgs(withHostFonts(fingerprint, hostFonts, userDataDir)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)], proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs, proxyOpt as PwProxy | undefined, socks5Udp,
     { exe, headed: opts.headless === false, quiet, allowThirdPartyCookies, transparentProxy, stockRuntimeArgs: stockArgs, runtimeBindingsArgs: bindArgs, directStun: directStunEligible(fingerprint, geoApplied, proxyOpt),
       playwrightIgnoreDefaultArgs: ignoreDefaultArgs ?? null });
   const ctxEnv = withShaderDialect(shaderDialect, fontLaunchEnv(exe, (opts as PlaywrightLaunchOptions).env, engineArgs, fontDirList), engineArgs);
@@ -1812,7 +1812,7 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
     quiet, process.platform, String(RELEASE.version).split(".")[0]);
   // A license key selects the PRO (gated) binary; no key -> the free binary (unchanged path).
   const engineArgs = assembleArgs(
-    fingerprintArgs(withHostFonts(fingerprint, hostFonts)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)],
+    fingerprintArgs(withHostFonts(fingerprint, hostFonts, uddOption ?? null)), agentArgs(agent), [...extensionArgs(extensions), ...portableArgs(portableProfile, encryptionKey)],
     proxyArgs, disablePrivacySandbox, fingerprint.webrtcIp, userArgs ?? [], proxyOpt, socks5Udp,
     // serve launches the binary directly, so Playwright's SwiftShader default is never added; the
     // blocklist rule still applies to a headed endpoint and on Windows.

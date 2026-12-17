@@ -6,8 +6,8 @@ import os
 import pytest
 
 from clearcote._fontpersona import WINDOWS11_FACES
-from clearcote._hostfonts import (WINDOWS_FONTS, add_host_fonts, read_host_fonts, resolve_host_fonts,
-                                  windows_font_list)
+from clearcote._hostfonts import (FULL_FONTS, FULL_WINDOWS11_FONTS, WINDOWS_FONTS, add_host_fonts, read_host_fonts,
+                                  resolve_host_fonts, windows_font_list)
 from clearcote._noisemode import PROFILE_STATE_FILE, resolve_noise_per_profile
 from clearcote._schemamode import resolve_persona_schema
 from clearcote._touchmode import resolve_no_persona_touch
@@ -42,7 +42,7 @@ def _used_by_chrome(d):
 def test_new_folder_is_marked_and_keeps_its_fonts(tmp_path):
     d = str(tmp_path / "new")
     assert _launch(WIN, d) is True
-    assert _state(d) == {"hostFonts": True, "noPersonaTouch": True, "noise": "per-profile", "schema": "9"}
+    assert _state(d) == {"hostFonts": True, "hostFontsFull": True, "noPersonaTouch": True, "noise": "per-profile", "schema": "9"}
     _used_by_chrome(d)
     assert _launch(WIN, d) is True
 
@@ -93,9 +93,34 @@ def test_the_list():
     assert len(set(WINDOWS_FONTS)) == len(WINDOWS_FONTS) == 224
     assert "Segoe UI Variable" not in WINDOWS_FONTS
     assert {"Agency FB", "Century Gothic", "MS Outlook", "Calibri", "Leelawadee", "Microsoft Uighur"} <= set(WINDOWS_FONTS)
-    assert windows_font_list()[-4:] == list(WINDOWS11_FACES)
-    assert windows_font_list("19.0.0")[-4:] == list(WINDOWS11_FACES)
-    assert windows_font_list("10.0.0") == list(WINDOWS_FONTS)
+    first = [*WINDOWS_FONTS, *WINDOWS11_FACES]
+    for v in (None, "", "19.0.0"):
+        assert windows_font_list(v, full=False) == first
+        assert windows_font_list(v) == [*first, *FULL_FONTS, *FULL_WINDOWS11_FONTS]
+    assert windows_font_list("10.0.0", full=False) == list(WINDOWS_FONTS)
+    assert windows_font_list("10.0.0") == [*WINDOWS_FONTS, *FULL_FONTS]
+    full = [f.lower() for f in windows_font_list()]
+    assert len(set(full)) == len(full) == 242
+    # What genuine Chrome showed and the first list hid on the same PC (2026-12-17).
+    assert {"sans serif collection", "nirmala text", "simsun-extg", "mingliu_mscs-extb", "細明體_mscs-extb"} <= set(full)
+
+
+def _fonts(d):
+    fp = dict(WIN)
+    add_host_fonts(fp, d)
+    return fp["fingerprint_profile"]["fonts"]["detected"]
+
+
+def test_a_folder_from_the_first_list_keeps_it(tmp_path):
+    """SDK 0.75 and 0.76 marked a new folder hostFonts only: its fonts must not change under the user."""
+    d = _used_by_chrome(tmp_path)
+    (tmp_path / PROFILE_STATE_FILE).write_text('{"hostFonts": true, "noise": "per-profile", "schema": "9"}', encoding="utf-8")
+    assert _launch(WIN, d) is True
+    assert "hostFontsFull" not in _state(d)
+    assert _fonts(d) == windows_font_list(full=False)
+    new = str(tmp_path / "new")
+    assert _launch(WIN, new) is True
+    assert _fonts(new) == _fonts(None) == windows_font_list()
 
 
 def test_add_keeps_the_families_a_local_profile_gave():

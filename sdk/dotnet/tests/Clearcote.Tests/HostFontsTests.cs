@@ -51,6 +51,7 @@ public class HostFontsTests : IDisposable
         Assert.True(Launch(Win(), d));
         var s = JsonNode.Parse(File.ReadAllText(Path.Combine(d, NoiseMode.ProfileStateFile)))!;
         Assert.True((bool)s["hostFonts"]!);
+        Assert.True((bool)s["hostFontsFull"]!);
         Assert.True((bool)s["noPersonaTouch"]!);
         UsedByChrome(d);
         Assert.True(Launch(Win(), d));
@@ -104,8 +105,34 @@ public class HostFontsTests : IDisposable
         Assert.Equal(224, HostFonts.WindowsFonts.Count);
         Assert.Equal(224, HostFonts.WindowsFonts.Distinct().Count());
         Assert.DoesNotContain("Segoe UI Variable", HostFonts.WindowsFonts);
-        Assert.Equal(ProfileAuto.Windows11Faces, HostFonts.WindowsFontList().TakeLast(4));
-        Assert.Equal(HostFonts.WindowsFonts, HostFonts.WindowsFontList("10.0.0"));
+        var first = HostFonts.WindowsFonts.Concat(ProfileAuto.Windows11Faces).ToArray();
+        foreach (var v in new[] { null, "", "19.0.0" })
+        {
+            Assert.Equal(first, HostFonts.WindowsFontList(v, full: false));
+            Assert.Equal(first.Concat(HostFonts.FullFonts).Concat(HostFonts.FullWindows11Fonts), HostFonts.WindowsFontList(v));
+        }
+        Assert.Equal(HostFonts.WindowsFonts, HostFonts.WindowsFontList("10.0.0", full: false));
+        Assert.Equal(HostFonts.WindowsFonts.Concat(HostFonts.FullFonts), HostFonts.WindowsFontList("10.0.0"));
+        Assert.Equal(242, HostFonts.WindowsFontList().Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(242, HostFonts.WindowsFontList().Length);
+        Assert.Contains("Sans Serif Collection", HostFonts.WindowsFontList());
+    }
+
+    /// SDK 0.75 and 0.76 marked a new folder hostFonts only: its fonts must not change under the user.
+    [Fact]
+    public void FolderFromTheFirstList_KeepsIt()
+    {
+        static string Sent(string? d) => Agent.WithPersona(Win(), hostFonts: true, d).Single(a => a.StartsWith("--fingerprint-profile="));
+        var old = Fresh();
+        UsedByChrome(old);
+        File.WriteAllText(Path.Combine(old, NoiseMode.ProfileStateFile), "{\"hostFonts\": true, \"schema\": \"9\"}");
+        Assert.True(Launch(Win(), old));
+        Assert.False(HostFonts.ReadsFullList(old));
+        var fresh = Path.Combine(Fresh(), "new");
+        Assert.True(Launch(Win(), fresh));
+        Assert.True(HostFonts.ReadsFullList(fresh));
+        Assert.Equal(Sent(null), Sent(fresh));
+        Assert.NotEqual(Sent(null), Sent(old));
     }
 
     [Fact]
