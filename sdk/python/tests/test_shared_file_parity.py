@@ -178,6 +178,27 @@ def test_local_index_reindexes_when_the_directory_changed(profile_dir, monkeypat
     assert seen == [d]
 
 
+def test_a_cached_empty_index_is_not_trusted(profile_dir, monkeypatch):
+    # An older SDK that could not read these files cached [] at today's mtime. Rewriting the files in
+    # place does not move the directory mtime, so trusting it would leave the directory unusable for good.
+    d = _local_dir(profile_dir)
+    with open(_profileauto._local_index_cache_path(), "w", encoding="utf-8") as f:
+        json.dump({"dir": d, "mtimeMs": os.stat(d).st_mtime_ns / 1e6, "index": []}, f)
+    seen = _counting_import(monkeypatch)
+    assert [e["id"] for e in _profileauto.load_local_index(d)] == ["a"]
+    assert seen == [d]
+    with open(_profileauto._local_index_cache_path(), encoding="utf-8") as f:
+        assert [e["id"] for e in json.load(f)["index"]] == ["a"]
+
+
+def test_an_empty_index_is_not_saved(profile_dir, monkeypatch):
+    d = profile_dir / "imported"
+    d.mkdir()
+    (d / "unreadable.json").write_text("{}")
+    assert _profileauto.load_local_index(str(d)) == []
+    assert not os.path.exists(_profileauto._local_index_cache_path())
+
+
 # ── atomic writes: pro-meta-*.json and lease-*.json ─────────────────────────────────────────────────
 
 @pytest.fixture

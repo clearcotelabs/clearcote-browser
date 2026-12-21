@@ -121,9 +121,25 @@ describe("local-index.json mtime in both formats", () => {
     expect(loadLocalIndex(dir)).toEqual([]);
   });
 
+  it("does not trust a cached empty index, and does not save one", async () => {
+    const { statSync, existsSync } = await import("node:fs");
+    const full = join(root, "corpus-full");
+    mkdirSync(full, { recursive: true });
+    writeFileSync(join(full, "a.json"), JSON.stringify({ navigator: { platform: "Win32" } }));
+    // An older SDK that could not read these files cached [] at today's mtime.
+    writeFileSync(cache(), JSON.stringify({ dir: full, mtimeMs: statSync(full).mtimeMs, index: [] }));
+    expect(loadLocalIndex(full).map((e) => e.id)).toEqual(["a"]);
+    expect(JSON.parse(readFileSync(cache(), "utf8")).index.map((e: { id: string }) => e.id)).toEqual(["a"]);
+    rmSync(cache());
+    expect(loadLocalIndex(dir)).toEqual([]);
+    expect(existsSync(cache())).toBe(false);
+  });
+
   it("writes both fields, so an older Python SDK reuses it too", () => {
+    writeFileSync(join(dir, "w.json"), JSON.stringify({ navigator: { platform: "Win32" } }));
     writeFileSync(cache(), "{}");
     loadLocalIndex(dir);
+    rmSync(join(dir, "w.json"));
     const c = JSON.parse(readFileSync(cache(), "utf8"));
     expect(typeof c.mtimeMs).toBe("number");
     expect(c.mtime).toBeCloseTo(c.mtimeMs / 1000, 9);

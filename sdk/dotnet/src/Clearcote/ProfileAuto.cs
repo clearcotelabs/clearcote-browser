@@ -86,7 +86,9 @@ public static class ProfileAuto
     private static double MtimeMs(string dir) => (Directory.GetLastWriteTimeUtc(dir) - DateTime.UnixEpoch).TotalMilliseconds;
 
     /// Index <paramref name="dir"/>, cached in <c>&lt;CLEARCOTE_PROFILE_DIR&gt;/library/local-index.json</c> and
-    /// invalidated by the directory's mtime.
+    /// invalidated by the directory's mtime. An empty index is neither trusted nor saved: rewriting files in place,
+    /// or an SDK that learned to read a format, does not change the directory's mtime, so a cached empty index would
+    /// otherwise keep a full directory unusable for good.
     public static IReadOnlyList<ProfileIndexEntry> LoadLocalIndex(string dir)
     {
         var mtimeMs = MtimeMs(dir);
@@ -96,12 +98,14 @@ public static class ProfileAuto
             try
             {
                 if (JsonNode.Parse(File.ReadAllText(path)) is JsonObject c && ProfileJson.Str(c["dir"]) == dir
-                    && ProfileJson.Num(c["mtimeMs"]) == mtimeMs)
-                    return ProfileJson.Entries(c["index"]);
+                    && ProfileJson.Num(c["mtimeMs"]) == mtimeMs
+                    && ProfileJson.Entries(c["index"]) is { Count: > 0 } cached)
+                    return cached;
             }
             catch { /* fall through and re-index */ }
         }
         var index = ProfileImport.ImportDirectory(dir).Index;
+        if (index.Count == 0) return index;
         try
         {
             var arr = new JsonArray(index.Select(e => (JsonNode?)ProfileJson.EntryTo(e)).ToArray());

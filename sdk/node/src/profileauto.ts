@@ -92,6 +92,11 @@ function localCachePath(): string {
   return join(d, "local-index.json");
 }
 
+/**
+ * Index a directory, cached and invalidated by its mtime. An empty index is neither trusted nor saved:
+ * rewriting files in place, or an SDK that learned to read a format, does not change the directory's
+ * mtime, so a cached empty index would otherwise keep a full directory unusable for good.
+ */
 export function loadLocalIndex(dir: string): ProfileIndexEntry[] {
   const mtimeMs = statSync(dir).mtimeMs;
   const path = localCachePath();
@@ -100,12 +105,13 @@ export function loadLocalIndex(dir: string): ProfileIndexEntry[] {
       const c = JSON.parse(readFileSync(path, "utf8")) as CachedLocalIndex;
       // Within a microsecond, not exact: seconds * 1000 (and another SDK's own conversion) can differ
       // from Node's mtimeMs in the last float bits, and no filesystem stamps finer than 100 ns.
-      if (c.dir === dir && Math.abs(cachedMtimeMs(c) - mtimeMs) < 0.001 && Array.isArray(c.index)) return c.index;
+      if (c.dir === dir && Math.abs(cachedMtimeMs(c) - mtimeMs) < 0.001 && Array.isArray(c.index) && c.index.length > 0) return c.index;
     } catch {
       /* fall through and re-index */
     }
   }
   const { index } = importDirectory(dir);
+  if (index.length === 0) return index;
   try {
     writeFileSync(path, JSON.stringify({ dir, mtimeMs, mtime: mtimeMs / 1000, index } satisfies CachedLocalIndex));
   } catch {
