@@ -110,6 +110,10 @@ def load_local_index(directory: str) -> list[dict[str, Any]]:
 
     Reading every file for a 10k-profile directory is seconds of I/O — far too slow to repeat per
     launch. Keying on mtime means newly converted profiles are picked up without a manual step.
+
+    An empty index is neither trusted nor saved. Rewriting files in place, or an SDK that learned to
+    read a format, does not change the directory's mtime, so a cached empty index would otherwise
+    keep a full directory unusable for good.
     """
     st = os.stat(directory)
     # The cache file is shared with the Node SDK, which keys it on ``mtimeMs`` (milliseconds,
@@ -121,12 +125,14 @@ def load_local_index(directory: str) -> list[dict[str, Any]]:
         try:
             with open(path, "r", encoding="utf-8") as f:
                 c = json.load(f)
-            if c.get("dir") == directory and _same_mtime(c, mtime_ms, st.st_mtime):
+            if c.get("dir") == directory and _same_mtime(c, mtime_ms, st.st_mtime) and c["index"]:
                 return c["index"]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass  # fall through and re-index
 
     index = import_directory(directory)["index"]
+    if not index:
+        return index
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:

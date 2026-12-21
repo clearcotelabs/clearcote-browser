@@ -227,6 +227,24 @@ public sealed class ProfileAutoTests : IDisposable
         Assert.Equal(2, ProfileAuto.LoadLocalIndex(_localDir).Count);
     }
 
+    [Fact]
+    public void A_cached_empty_index_is_not_trusted_and_an_empty_one_is_not_saved()
+    {
+        // An older SDK that could not read these files cached [] at today's mtime.
+        var cache = Path.Combine(_root, "cache", "library", "local-index.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+        var mtimeMs = (Directory.GetLastWriteTimeUtc(_localDir) - DateTime.UnixEpoch).TotalMilliseconds;
+        File.WriteAllText(cache, new JsonObject { ["dir"] = _localDir, ["mtimeMs"] = mtimeMs, ["index"] = new JsonArray() }.ToJsonString());
+        Assert.Single(ProfileAuto.LoadLocalIndex(_localDir));
+        Assert.Single(JsonNode.Parse(File.ReadAllText(cache))!["index"]!.AsArray());
+
+        File.Delete(cache);
+        var empty = Path.Combine(_root, "empty-corpus");
+        Directory.CreateDirectory(empty);
+        Assert.Empty(ProfileAuto.LoadLocalIndex(empty));
+        Assert.False(File.Exists(cache));
+    }
+
     // ── engine support (profile-compat.test.ts) ─────────────────────────────
 
     [Fact]
