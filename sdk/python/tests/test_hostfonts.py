@@ -42,7 +42,7 @@ def _used_by_chrome(d):
 def test_new_folder_is_marked_and_keeps_its_fonts(tmp_path):
     d = str(tmp_path / "new")
     assert _launch(WIN, d) is True
-    assert _state(d) == {"hostFonts": True, "hostFontsFull": True, "noPersonaTouch": True, "noise": "per-profile", "schema": "9"}
+    assert _state(d) == {"hostFonts": True, "hostFontsFull": True, "noPersonaTouch": True, "noise": "per-profile", "schema": "10"}
     _used_by_chrome(d)
     assert _launch(WIN, d) is True
 

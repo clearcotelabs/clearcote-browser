@@ -179,7 +179,7 @@ public static partial class Clearcote
         await ProfileAuto.ApplyAsync(options, exe).ConfigureAwait(false);
         var hostFonts = HostFonts.ForLaunch(options, null);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         NoiseMode.Apply(options, null, exe);  // one noise per profile for a new folder, the remembered mode for a known one
-        SchemaMode.Apply(options, null, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
+        SchemaMode.Apply(options, null, exe);  // persona schema 10 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease
         Crlset.WarnNoProfile(options, "LaunchAsync");  // incognito: no profile to seed a CRLSet into
 
@@ -368,7 +368,7 @@ public static partial class Clearcote
         var hostFonts = HostFonts.ForLaunch(options, userDataDir);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         TouchMode.Apply(options, userDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, userDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
-        SchemaMode.Apply(options, userDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
+        SchemaMode.Apply(options, userDataDir, exe);  // persona schema 10 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease
 
         // Widevine ASKED FOR (Widevine = true or CLEARCOTE_WIDEVINE=1): seed the CDM into this profile and let the
@@ -538,7 +538,7 @@ public static partial class Clearcote
         var hostFonts = HostFonts.ForLaunch(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir);  // the PC's own Microsoft fonts on a new Windows profile; asked first, like the touch choice
         TouchMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir);  // no touch screen on a new folder that claims Windows; before the noise mode and schema are remembered
         NoiseMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // one noise per profile for a new folder, the remembered mode for a known one
-        SchemaMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // persona schema 9 for a new folder, the remembered schema for a known one
+        SchemaMode.Apply(options, string.IsNullOrEmpty(options.UserDataDir) ? null : options.UserDataDir, exe);  // persona schema 10 for a new folder, the remembered schema for a known one
         var fontDirs = Fonts.CheckFontDirs(options.FontDirs);  // Linux fontconfig dirs: a typo throws before the lease
         Crlset.WarnNoProfile(options, "ServeAsync");  // a raw CDP endpoint: no readiness wait to hold it
 

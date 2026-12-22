@@ -122,9 +122,10 @@ public class FingerprintOptions
     /// 154 r37 to 155 r44 did; 3 what 154 r36 did; 2 what 153 r29 to 154 r35 did; 1 the original model from before
     /// r29; 8 is the machine model re-weighted on the 2026-11 corpus (screens and scaling, memory, CPU/memory pairs,
     /// touchscreens; Windows personas, persona service gen-156-s8b+); 9 the machine model re-weighted on the 2026-12
-    /// corpus for Windows, macOS and Linux (persona service gen-156-s9b+). There is no schema 6. A seed's identity under a
+    /// corpus for Windows, macOS and Linux (persona service gen-156-s9b+); 10 is schema 9 with more NVIDIA graphics cards
+    /// in the shares real Windows computers show and the real share of screens without a taskbar (Windows personas). There is no schema 6. A seed's identity under a
     /// given schema never changes; set an older one to keep identities created on those builds. An engine knows nothing
-    /// of a schema past its own newest and derives that one instead. Unset (since 0.72.5; 8 from 0.70.6 to 0.72.4): 9
+    /// of a schema past its own newest and derives that one instead. Unset (since 0.79.0; 9 from 0.72.5, 8 from 0.70.6): 10
     /// for a new profile (a
     /// throwaway launch, or a profile folder's first launch on an r51+ engine), the folder's own schema for a profile made
     /// earlier (7, so its machine does not change); the folder remembers it in <c>clearcote.json</c>, and setting this
@@ -617,8 +618,8 @@ public static class Fingerprint
         if (o.FingerprintVoices == false) args.Add("--disable-fingerprint-voices");
         // Persona schema (see PersonaSchema); the real-GPU declaration gates a schema-2 persona's discrete-GPU
         // draw and is inert on schema 1.
-        if (o.PersonaSchema is int schema && (schema < 1 || schema > 9 || schema == 6))
-            throw new ArgumentException("PersonaSchema must be 1, 2, 3, 4, 5, 7, 8 or 9");
+        if (o.PersonaSchema is int schema && (schema < 1 || schema > 10 || schema == 6))
+            throw new ArgumentException("PersonaSchema must be 1, 2, 3, 4, 5, 7, 8, 9 or 10");
         Set("fingerprint-schema", o.PersonaSchema);
         if (o.RealGpuHost == true) args.Add("--fingerprint-gpu-backend-real");
         if (o.FingerprintProfile is not null) args.Add($"--fingerprint-profile={EncodeProfile(o.FingerprintProfile)}");

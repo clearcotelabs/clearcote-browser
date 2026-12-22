@@ -834,6 +834,8 @@ _ENGINE_OPTION_SWITCHES = (
     ("persona_schema", "8", "cc-persona-host-facts", "persona_schema=8 (engine 156 r51+)"),
     # 9 likewise (gen-156-s9b, 2026-12-10).
     ("persona_schema", "9", "cc-persona-host-facts", "persona_schema=9 (engine 156 r51+)"),
+    # 10 likewise (2026-12-22).
+    ("persona_schema", "10", "cc-persona-host-facts", "persona_schema=10 (engine 156 r51+)"),
     ("real_gpu_host", None, "fingerprint-gpu-backend-real", "real_gpu_host (engine r19+)"),
 )
 
