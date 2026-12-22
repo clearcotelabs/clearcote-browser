@@ -33,7 +33,7 @@ describe("resolveHostFonts", () => {
   it("marks a new folder and keeps its fonts after the browser's first run", () => {
     const d = join(fresh(), "new");
     expect(launch(win, d)).toBe(true);
-    expect(state(d)).toEqual({ hostFonts: true, hostFontsFull: true, noPersonaTouch: true, noise: "per-profile", schema: "9" });
+    expect(state(d)).toEqual({ hostFonts: true, hostFontsFull: true, noPersonaTouch: true, noise: "per-profile", schema: "10" });
     usedByChrome(d);
     expect(launch(win, d)).toBe(true);
   });

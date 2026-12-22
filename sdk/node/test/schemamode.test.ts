@@ -14,12 +14,12 @@ const state = (d: string) => JSON.parse(readFileSync(join(d, PROFILE_STATE_FILE)
 const chromeProfile = (d = fresh()) => { writeFileSync(join(d, "Local State"), "{}"); mkdirSync(join(d, "Default")); return d; };
 
 describe("resolvePersonaSchema", () => {
-  it("a new empty folder gets schema 9 on an r51+ engine and keeps it after the browser's first run", () => {
+  it("a new empty folder gets schema 10 on an r51+ engine and keeps it after the browser's first run", () => {
     const d = fresh();
-    expect(resolvePersonaSchema(undefined, d, r51)).toBe(9);
-    expect(state(d)).toEqual({ schema: "9" });
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(10);
+    expect(state(d)).toEqual({ schema: "10" });
     chromeProfile(d);
-    expect(resolvePersonaSchema(undefined, d, r51)).toBe(9);
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(10);
   });
 
   it("a folder made with schema 8 (SDK 0.70.6 to 0.72.4) keeps 8", () => {
@@ -29,10 +29,26 @@ describe("resolvePersonaSchema", () => {
     expect(state(d)).toEqual({ noise: "per-profile", schema: "8" });
   });
 
+  it("a folder made with schema 9 (SDK 0.72.5 to 0.78.0) keeps 9", () => {
+    const d = chromeProfile();
+    writeFileSync(join(d, PROFILE_STATE_FILE), JSON.stringify({ schema: "9" }));
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(9);
+    expect(state(d)).toEqual({ schema: "9" });
+  });
+
+  it("two digits are read back and pinned: read as unknown, the folder would fall back to 7 and change its machine", () => {
+    const d = chromeProfile();
+    writeFileSync(join(d, PROFILE_STATE_FILE), JSON.stringify({ schema: "10" }));
+    expect(readSchema(d)).toBe("10");
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(10);
+    expect(schemaInArgs(["--fingerprint-schema=10"])).toBe("10");
+    expect(schemaInArgs(["--fingerprint-schema=11"])).toBeNull();
+  });
+
   it("a folder that does not exist yet is created and remembered", () => {
     const d = join(fresh(), "new-profile");
-    expect(resolvePersonaSchema(undefined, d, r51)).toBe(9);
-    expect(readSchema(d)).toBe("9");
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(10);
+    expect(readSchema(d)).toBe("10");
   });
 
   it("a folder made before this release keeps 7 and adds no switch", () => {
@@ -67,7 +83,7 @@ describe("resolvePersonaSchema", () => {
   });
 
   it("no folder is new and writes nothing; pass-through is left alone", () => {
-    expect(resolvePersonaSchema(undefined, null, r51)).toBe(9);
+    expect(resolvePersonaSchema(undefined, null, r51)).toBe(10);
     expect(resolvePersonaSchema(undefined, null, old)).toBeUndefined();
     const d = fresh();
     expect(resolvePersonaSchema(undefined, d, { ...r51, passthrough: true })).toBeUndefined();
@@ -78,7 +94,7 @@ describe("resolvePersonaSchema", () => {
     const d = fresh();
     resolveNoisePerProfile(undefined, d, { supports: () => true, quiet: true });
     resolvePersonaSchema(undefined, d, r51);
-    expect(state(d)).toEqual({ noise: "per-profile", schema: "9" });
+    expect(state(d)).toEqual({ noise: "per-profile", schema: "10" });
     writeFileSync(join(d, PROFILE_STATE_FILE), JSON.stringify({ noise: "per-site", schema: "x" }));
     chromeProfile(d);
     expect(resolvePersonaSchema(undefined, d, r51)).toBeUndefined();
@@ -89,10 +105,10 @@ describe("resolvePersonaSchema", () => {
     const d = fresh();
     mkdirSync(join(d, PROFILE_STATE_FILE));  // a directory where the file should go
     const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(resolvePersonaSchema(undefined, d, { supports: () => true })).toBe(9);
+    expect(resolvePersonaSchema(undefined, d, { supports: () => true })).toBe(10);
     expect(String(err.mock.calls[0]?.[0])).toContain("could not remember the persona schema");
     err.mockClear();
-    expect(resolvePersonaSchema(undefined, d, r51)).toBe(9);
+    expect(resolvePersonaSchema(undefined, d, r51)).toBe(10);
     expect(err).not.toHaveBeenCalled();
   });
 });
