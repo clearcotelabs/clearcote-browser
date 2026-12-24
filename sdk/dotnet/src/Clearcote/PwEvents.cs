@@ -55,13 +55,15 @@ else if (own === 0) delete process.env.NODE_OPTIONS;
             Console.Error.WriteLine($"clearcote: Playwright's page events keep their own names, which a page can listen for: {reason}");
     }
 
-    /// The script as a file (~/.clearcote/pw-driver-&lt;hash&gt;.js), written once per version; null when it can be
+    /// The script as a file (~/.clearcote/pw-driver-&lt;hash&gt;.cjs), written once per version; null when it can be
     /// neither found nor written.
     internal static string? DriverScriptPath(string? folder = null)
     {
         folder ??= Native.ClearcoteDir;
         var data = Encoding.UTF8.GetBytes(DriverScript);
-        var path = Path.Combine(folder, $"pw-driver-{Convert.ToHexString(SHA256.HashData(data))[..12].ToLowerInvariant()}.js");
+        // .cjs: Node reads a .js file as an ES module, and the driver dies, when a package.json in the home folder
+        // or above it says "type": "module".
+        var path = Path.Combine(folder, $"pw-driver-{Convert.ToHexString(SHA256.HashData(data))[..12].ToLowerInvariant()}.cjs");
         bool Written()
         {
             try { return File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data); }

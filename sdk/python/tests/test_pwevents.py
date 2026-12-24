@@ -76,6 +76,15 @@ def test_the_script_file_is_written_once_and_repaired(tmp_path):
     assert driver_script_path(str(tmp_path / "file")) is None
 
 
+def test_the_script_loads_below_a_package_json_that_says_module(tmp_path):
+    """A "type": "module" package.json in the home folder used to stop every launch."""
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    path = driver_script_path(str(tmp_path / ".clearcote"))
+    env = dict(os.environ, NODE_OPTIONS=_pwevents.node_options("", path))
+    out = subprocess.run([_node(), "-e", "console.log('up')"], env=env, capture_output=True, text=True, timeout=60)
+    assert (out.returncode, out.stdout.strip()) == (0, "up"), out.stderr
+
+
 def test_only_a_driver_started_inside_gets_it(monkeypatch):
     monkeypatch.delenv("CLEARCOTE_KEEP_PLAYWRIGHT_EVENTS", raising=False)
     modules = _pwevents._transport_modules()
