@@ -245,7 +245,7 @@ public static partial class Humanize
         }
         else ms = Motion.DwellMs(p, rng);
         var steps = Motion.PlanDwell(new Point(x, y), new Box(bb.X, bb.Y, bb.Width, bb.Height), p, ms, rng);
-        Trace(AfterOf(page), "dwell", ms, steps.Count);
+        Trace(AfterOf(page), "dwell", ms, steps.Count, System.Diagnostics.Stopwatch.GetTimestamp());
         await WalkStepsAsync(page, st, steps, kind: "hover").ConfigureAwait(false);
     }
 
