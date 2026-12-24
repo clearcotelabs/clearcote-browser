@@ -20,6 +20,7 @@ public class PwEventsTests
         try
         {
             var path = PwEvents.DriverScriptPath(dir)!;
+            Assert.EndsWith(".cjs", path); // a .js file fails below a package.json with "type": "module"
             Assert.Equal(PwEvents.DriverScript, File.ReadAllText(path));
             File.WriteAllText(path, "broken");
             Assert.Equal(path, PwEvents.DriverScriptPath(dir));
