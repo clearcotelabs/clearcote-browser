@@ -155,6 +155,7 @@ export type {
   HumanizeAmbient, HumanizeEngine, HumanizeFallbackEvent, HumanizeOptions, HumanizePreset, HumanizeSetting,
 } from "./hzoptions.js";
 export { pressAndHold, type PressAndHoldOptions, type HoldButton } from "./hold.js";
+export { isolatedEvaluate, waitForChallenge, IsolatedEvaluateError, type WaitForChallengeOptions } from "./challenge.js";
 export {
   scoreAction, scoreMotion, scoreTyped, scoreWheel, scoreDrag, scoreHover, scoreAmbient, extractFeatures, stepsToSamples, fingerOf,
   type ActionScore, type ActionKind, type MotionScore, type MotionFeatures, type Sample as MotionSample, type KeySample, type WheelSample,
