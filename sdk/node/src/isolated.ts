@@ -263,6 +263,11 @@ export const COVER_RETRY_MS = 2000;
 
 // The reads humanize makes, as functions of one JSON argument (run by IsolatedWorld.evaluate).
 export const ISO_VIEWPORT = "() => [innerWidth, innerHeight]";
+/** ... with the page's scale and where its corner is on the screen: the grid a mouse reports on (pacing.ts
+ * gridOf). The corner comes from the last pointer event itself (kept in the isolated world, where the page cannot
+ * see it; last item 1); before the first one it is worked out from the window's size, whose side and bottom
+ * borders are the same width, which an emulated viewport makes wrong (last item 0). */
+export const ISO_VIEWPORT_GRID = "() => { const g = globalThis; if (!g.__ccPx) { g.__ccPx = [0, 0, 0]; g.addEventListener('pointermove', (e) => { if (e.isTrusted) g.__ccPx = [e.screenX - e.clientX, e.screenY - e.clientY, 1]; }, { capture: true, passive: true }); } const m = g.__ccPx, b = (outerWidth - innerWidth) / 2; return [innerWidth, innerHeight, devicePixelRatio, m[2] ? m[0] : screenX + b, m[2] ? m[1] : screenY + outerHeight - innerHeight - b, m[2]]; }";
 // Resolves once the document has drawn two animation frames (at once after the first time; false after
 // `ms` without them). The engine pointer path walks in the browser without waiting for the page, and a
 // fresh headless browser's first page drew one or two frames, then stalled until something asked for one:

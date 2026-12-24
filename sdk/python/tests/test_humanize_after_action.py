@@ -23,7 +23,7 @@ try:
     from clearcote._attention import TEXT_LENGTH
 except ImportError:   # 0.51.0 (the run that must fail): no attention model
     TEXT_LENGTH = None
-from clearcote._isolated import CSS_BOX, FRAMES, PLATFORM, VIEWPORT
+from clearcote._isolated import CSS_BOX, FRAMES, PLATFORM, VIEWPORT, VIEWPORT_GRID
 try:
     from clearcote._isolated import MOVE_OFF_SAFE
 except ImportError:   # 0.67.1 (the run that must fail): no eager move-off
@@ -53,7 +53,7 @@ class World:
         self.page = page
 
     def evaluate(self, fn, arg=None, await_promise=False):
-        if fn == VIEWPORT:
+        if fn in (VIEWPORT, VIEWPORT_GRID):
             return [1280, 800]
         if fn == TEXT_LENGTH:
             return self.page.text_len
@@ -178,6 +178,9 @@ def clock(monkeypatch):
     c = Clock()
     for mod in (H, PACING, HOLD):
         monkeypatch.setattr(mod, "time", c)
+    c.dwells = []   # when each dwell starts
+    plan = H.plan_dwell
+    monkeypatch.setattr(H, "plan_dwell", lambda *a: (c.dwells.append(c.now), plan(*a))[1])
     monkeypatch.setenv("CLEARCOTE_HUMANIZE_ENGINE_CLICKS", "off")
     return c
 
@@ -202,10 +205,11 @@ def moves(p, since=0.0):
 
 # ------------------------------------------------------------------------------------- hover dwell
 def _after_arrival(p, t0):
-    """Moves of the last hover after the glide's arrival (its last whole-pixel sample)."""
+    """Moves of the last hover after the glide's arrival (the last one before the dwell was planned)."""
     mv = moves(p, t0)
-    arrive = max(i for i, e in enumerate(mv) if float(e[2]).is_integer() and float(e[3]).is_integer())
-    return mv[arrive], mv[arrive + 1:]
+    dw = [t for t in p.clock.dwells if t >= t0]
+    n = sum(1 for e in mv if not dw or e[1] <= dw[-1])
+    return mv[n - 1], mv[n:]
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -215,9 +219,9 @@ def test_hover_dwells_on_arrival_inside_the_box(clock, seed):
     p.hover("#t")
     end = clock.now
     (_, ta, ax, ay), rest = _after_arrival(p, t0)
-    assert len(rest) >= 3, f"{len(rest)} samples after arrival"
+    # drift under a pixel is not reported (test_humanize_pixels): a resting hand may send nothing at all
     for _, _, x, y in rest:
-        assert math.hypot(x - ax, y - ay) <= 3.0 + 1e-9
+        assert math.hypot(x - ax, y - ay) <= 4.5   # 3 px, both ends sent on whole pixels
         assert BOX["x"] < x < BOX["x"] + BOX["width"] and BOX["y"] < y < BOX["y"] + BOX["height"]
     dwell = (end - ta) * 1000.0
     assert 150.0 <= dwell <= 900.0, dwell   # the EVAL band (planned 150-800 ms, walked at the planned frame rate)
@@ -246,7 +250,7 @@ def test_hover_dwell_override_and_zero(clock):
     t1 = clock.now
     p.hover("#t", dwell=400)
     (_, ta, _, _), rest = _after_arrival(p, t1)
-    assert len(rest) >= 3
+    # drift under a pixel is not reported (test_humanize_pixels): a resting hand may send nothing at all
     assert 380 <= (clock.now - ta) * 1000.0 <= 400 * 1.4 + 20
 
 
@@ -285,7 +289,7 @@ def test_move_off_ratio_timing_distance_and_direction(clock, seed):
         assert 200.0 <= lag <= 700.0 + 5, lag
         ex, ey = mv[-1][2], mv[-1][3]
         d = math.hypot(ex - x, ey - y)
-        assert 12.0 <= d <= 200.0 + 1e-6, d
+        assert 11.25 <= d <= 200.75, d
         assert 8.0 <= ex <= 1280 - 8 and 8.0 <= ey <= 800 - 8
         assert ey > y, "downward"   # every click point here is far from the bottom edge
 
@@ -536,7 +540,7 @@ def test_eager_move_off_leaves_the_pressed_pixel_before_the_click_returns(clock,
             lag = (mv[0][1] - t_up) * 1000.0
             assert 200.0 <= lag <= 700.0 + 5, lag
             ex, ey = mv[-1][2], mv[-1][3]
-            assert 12.0 <= math.hypot(ex - x, ey - y) <= 200.0 + 1e-6
+            assert 11.25 <= math.hypot(ex - x, ey - y) <= 200.75   # sent on whole pixels
         clock.sleep(1.6)                            # the script rests: nothing more may move
         assert moves(p, clock.now - 1.5) == []
     assert 0.60 <= off / n <= 0.85, off / n

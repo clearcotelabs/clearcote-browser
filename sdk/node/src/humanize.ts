@@ -42,7 +42,7 @@ import {
   dwellMs, moveOffDelayMs, moveOffRoll, planDwell, planMoveOff,
 } from "./motion.js";
 import { ambientMode, attentionEnabled, exploreNotches, idleDrifts, readPauseMs, IDLE_DRIFT_MAX_MS, TEXT_LENGTH as ISO_TEXT_LENGTH } from "./attention.js";
-import { keepInView, trimTo, walk } from "./pacing.js";
+import { gridOf, type PixelGrid, keepInView, snapPx, snapPxIn, trimTo, walk } from "./pacing.js";
 import { record as traceRecord, traceEnabled } from "./trace.js";
 import { pressAndHold, type PressAndHoldOptions } from "./hold.js";
 import {
@@ -51,7 +51,7 @@ import {
 } from "./keys.js";
 import {
   COVER_CHECK_MS, COVER_RETRY_MS, SETTLE_MS, SETTLE_TRIES, ISO_COVER, ISO_ACTIVE_FIELD, ISO_ACTIVE_VALUE, ISO_CSS_BOX, ISO_DESCRIBE, ISO_FORM_CONTROL,
-  ISO_FRAMES, ISO_HIT_IN_BOX, ISO_LABEL_BY_SEL, ISO_LABEL_OF, ISO_LISTBOX_ROW, ISO_MOVE_OFF_SAFE, ISO_PLATFORM, ISO_SCROLL_BY, ISO_VIEWPORT,
+  ISO_FRAMES, ISO_HIT_IN_BOX, ISO_LABEL_BY_SEL, ISO_LABEL_OF, ISO_LISTBOX_ROW, ISO_MOVE_OFF_SAFE, ISO_PLATFORM, ISO_SCROLL_BY, ISO_VIEWPORT, ISO_VIEWPORT_GRID,
   roundHalfEven, worldFor, type DescribedElement,
 } from "./isolated.js";
 import { NATIVE, frameLocatorOf, frameRoute, handleAsLocator, humanized as frameHumanized, strictMode } from "./frames.js";
@@ -523,8 +523,15 @@ export async function attachHumanize(browser: Browser | null, page: Page, opts: 
   };
 
   const mouse: any = page.mouse;
-  const nativeMove = mouse.move.bind(mouse);
-  const nativeClick = mouse.click.bind(mouse);
+  const rawMove = mouse.move.bind(mouse);
+  const rawClick = mouse.click.bind(mouse);
+  // A mouse reports whole screen pixels: every position sent is put on that grid (pacing.ts snapPx), at the
+  // page's scale as viewBounds last read it. st.x / st.y keep the planned point.
+  let grid: PixelGrid | undefined;
+  let sent = { x: NaN, y: NaN }; // the last position sent
+  const px = (x: number, y: number) => ({ x: snapPx(x, grid?.dpr, grid?.x), y: snapPx(y, grid?.dpr, grid?.y) });
+  const nativeMove = async (x: number, y: number, ...a: any[]) => { const at = px(x, y); await rawMove(at.x, at.y, ...a); sent = at; };
+  const nativeClick = async (x: number, y: number, ...a: any[]) => { const at = px(x, y); await rawClick(at.x, at.y, ...a); sent = at; };
   const nativeWheel = mouse.wheel.bind(mouse);
   const nativeDown = mouse.down.bind(mouse);
   const nativeUp = mouse.up.bind(mouse);
@@ -543,7 +550,19 @@ export async function attachHumanize(browser: Browser | null, page: Page, opts: 
   const dispatch = async (steps: Step[], kind = "glide", buttons = 0): Promise<void> => {
     const vp = await viewBounds();
     if (tempo !== 1) steps = steps.map((s) => ({ ...s, sleepMs: s.sleepMs * tempo }));
-    await walk(vp ? keepInView(steps, vp.width, vp.height) : steps, async (x, y) => { await nativeMove(x, y); st.placed = true; },
+    let check = true; // one look per walk
+    const from = px(st.x, st.y);
+    if (from.x !== sent.x || from.y !== sent.y) sent = { x: NaN, y: NaN }; // something else moved the pointer (an engine path)
+    const send = async (x: number, y: number): Promise<void> => {
+      // planned samples on the pixel the pointer is on already: a resting mouse reports nothing
+      const at = px(x, y);
+      if (at.x !== sent.x || at.y !== sent.y) {
+        await nativeMove(x, y);
+        if (check && grid?.measured === false) { check = false; vb = null; await viewBounds(); } // the page's first event has the real corner
+      }
+      st.placed = true;
+    };
+    await walk(vp ? keepInView(steps, vp.width, vp.height) : steps, send,
       { kind, buttons, maxJump: hopCapPx(persona) });
   };
   // The viewport a planned path is kept inside (keepInView: the planner's overshoot arcs left the window
@@ -554,7 +573,8 @@ export async function attachHumanize(browser: Browser | null, page: Page, opts: 
     if (vb === null || now - vb.t > 2000) {
       let vp: { width: number; height: number } | null = null;
       try {
-        const wh = await worldFor(page).evaluate<[number, number]>(ISO_VIEWPORT);
+        const wh = await worldFor(page).evaluate<number[]>(ISO_VIEWPORT_GRID);
+        if (wh && wh[0] && wh[1]) grid = gridOf(wh, grid);
         if (wh && wh[0] && wh[1]) vp = { width: Number(wh[0]), height: Number(wh[1]) };
       } catch { /* detached / navigating / no CDP: no clamp */ }
       vb = { t: now, vp };
@@ -2742,7 +2762,8 @@ export async function attachHumanize(browser: Browser | null, page: Page, opts: 
   const positionPoint = async (box: Rect, pos: { x: number; y: number }): Promise<{ x: number; y: number }> => {
     const info = await describe(box, null);
     const bl = info ? info.bl || 0 : 0, bt = info ? info.bt || 0 : 0;
-    return { x: box.x + bl + pos.x, y: box.y + bt + pos.y };
+    await viewBounds(); // reads the page's pixel grid
+    return { x: snapPxIn(box.x + bl + pos.x, box.x, box.x + box.width, grid?.dpr, grid?.x), y: snapPxIn(box.y + bt + pos.y, box.y, box.y + box.height, grid?.dpr, grid?.y) };
   };
 
   // `trial: true`, answered by the SDK: Playwright's actionability checks -- visible, enabled (not for

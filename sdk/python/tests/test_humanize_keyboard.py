@@ -23,7 +23,7 @@ import pytest
 
 import clearcote._humanize as hz
 import clearcote._humanize_async as H
-from clearcote._isolated import ACTIVE_FIELD, ACTIVE_VALUE, PLATFORM, VIEWPORT
+from clearcote._isolated import ACTIVE_FIELD, ACTIVE_VALUE, PLATFORM, VIEWPORT, VIEWPORT_GRID
 from clearcote._keys import BLANK_POINT, SELECTION_STATE, TAB_DISTANCE, typing_traits
 from clearcote._motion import make_persona
 from clearcote._humanize import typo_rate
@@ -123,7 +123,7 @@ class SWorld:
             return self.p.keyboard.value
         if src == ACTIVE_FIELD:
             return {"type": self.p.field_type, "inputmode": None, "autocomplete": None}
-        if src == VIEWPORT:
+        if src in (VIEWPORT, VIEWPORT_GRID):
             return [1280, 800]
         if src == PLATFORM:
             return "Win32"

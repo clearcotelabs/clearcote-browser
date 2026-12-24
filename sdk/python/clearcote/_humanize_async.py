@@ -39,7 +39,8 @@ from ._isolated import (
     CSS_BOX as ISO_CSS_BOX, DESCRIBE as ISO_DESCRIBE, FORM_CONTROL, HIT_IN_BOX as ISO_HIT_IN_BOX,
     FRAMES as ISO_FRAMES, LABEL_BY_SEL as ISO_LABEL_BY_SEL, LABEL_OF as ISO_LABEL_OF,
     LISTBOX_ROW as ISO_LISTBOX_ROW, SCROLL_BY as ISO_SCROLL_BY,
-    MOVE_OFF_SAFE as ISO_MOVE_OFF_SAFE, PLATFORM as ISO_PLATFORM, VIEWPORT as ISO_VIEWPORT, async_world_for,
+    MOVE_OFF_SAFE as ISO_MOVE_OFF_SAFE, PLATFORM as ISO_PLATFORM, VIEWPORT as ISO_VIEWPORT,
+    VIEWPORT_GRID as ISO_VIEWPORT_GRID, async_world_for,
 )
 from ._motion import (
     hop_cap_px,
@@ -69,7 +70,8 @@ from ._keys import (
     modifier_lag_ms, modifier_lead_ms, plan_gap, plan_repeat, rollover_pair_rate, split_chord, submit_pause_ms,
     tab_pause_ms, typing_traits,
 )
-from ._pacing import keep_in_view as _keep_in_view, trim_to as _trim_ambient, walk_async as _paced_walk
+from ._pacing import (grid_of, keep_in_view as _keep_in_view, snap_px, snap_px_in, trim_to as _trim_ambient,
+                      walk_async as _paced_walk)
 
 
 async def commit_select_async(page, selector, dl, press, settle_ms):
@@ -222,7 +224,25 @@ async def attach_humanize(browser, page, humanize=False, show_cursor=False, seed
         return serial
 
     mouse = page.mouse
-    native_move, native_click, native_wheel = mouse.move, mouse.click, mouse.wheel
+    raw_move, raw_click, native_wheel = mouse.move, mouse.click, mouse.wheel
+
+    # A mouse reports whole screen pixels: every position sent is put on that grid (_pacing.snap_px), at
+    # the page's scale as _view_bounds last read it. st["pos"] keeps the planned point.
+    def _px(x, y):
+        d, ox, oy = (st.get("grid") or (1.0, 0.0, 0.0))[:3]
+        return snap_px(x, d, ox), snap_px(y, d, oy)
+
+    async def native_move(x, y, **kw):
+        at = _px(x, y)
+        r = await raw_move(*at, **kw)
+        st["sent"] = at
+        return r
+
+    async def native_click(x, y, **kw):
+        at = _px(x, y)
+        r = await raw_click(*at, **kw)
+        st["sent"] = at
+        return r
     # getattr, not attribute access: attach must not raise on a page-like object that lacks a
     # method we only optionally wrap. Reading mouse.down/up directly widened the attach-time
     # contract and took four previously-green async tests down with an AttributeError before
@@ -278,8 +298,18 @@ async def attach_humanize(browser, page, humanize=False, show_cursor=False, seed
         ones are skipped (never the last; no skip hops more than 40 px, or 20 px once nothing has been
         dispatched for 40 ms: _pacing.MAX_JUMP_PX / IDLE_HOP_PX), so the dispatch round trip no
         longer stretches every glide 3-5x (SC 209)."""
+        check = [1]   # one look per walk
+        if _px(*st["pos"]) != st.get("sent"):   # something else moved the pointer (an engine path)
+            st["sent"] = None
+
         async def mv(sx, sy):
-            await native_move(sx, sy)
+            # planned samples on the pixel the pointer is on already: a resting mouse reports nothing
+            if _px(sx, sy) != st.get("sent"):
+                await native_move(sx, sy)
+                if check and not (st.get("grid") or (1, 0, 0, True))[3]:   # the page's first event has the real corner
+                    check.pop()
+                    st["vp"] = None
+                    await _view_bounds()
             st["placed"] = True
         vp = await _view_bounds()
         if tempo != 1.0:
@@ -294,8 +324,10 @@ async def attach_humanize(browser, page, humanize=False, show_cursor=False, seed
         c = st.get("vp")
         if c is None or now - c[0] > 2.0:
             try:
-                wh = await async_world_for(page).evaluate(ISO_VIEWPORT)
+                wh = await async_world_for(page).evaluate(ISO_VIEWPORT_GRID)
                 vp = (float(wh[0]), float(wh[1])) if wh and wh[0] and wh[1] else None
+                if vp:
+                    st["grid"] = grid_of(wh, st.get("grid"))
             except Exception:  # noqa: BLE001
                 vp = None
             st["vp"] = c = (now, vp)
@@ -2694,7 +2726,10 @@ async def attach_humanize(browser, page, humanize=False, show_cursor=False, seed
         """The viewport point of Playwright's `position` (relative to the PADDING box)."""
         info = await _describe(box, None)
         bl, bt = (info.get("bl", 0), info.get("bt", 0)) if info else (0, 0)
-        return box["x"] + bl + o["position"]["x"], box["y"] + bt + o["position"]["y"]
+        await _view_bounds()   # reads the page's pixel grid
+        d, ox, oy = (st.get("grid") or (1.0, 0.0, 0.0))[:3]
+        return (snap_px_in(box["x"] + bl + o["position"]["x"], box["x"], box["x"] + box["width"], d, ox),
+                snap_px_in(box["y"] + bt + o["position"]["y"], box["y"], box["y"] + box["height"], d, oy))
 
     async def _trial(selector, options, no_click):
         """`trial=True`, answered by the SDK: Playwright's actionability checks (visible, enabled

@@ -8,7 +8,7 @@
  * every PROGRAMMATIC scroll / ["native_dnd", ...] / ["native_dragTo", ...]. Times are Date.now() ms.
  */
 import {
-  ISO_CSS_BOX, ISO_DESCRIBE, ISO_FRAMES, ISO_HIT_IN_BOX, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT,
+  ISO_CSS_BOX, ISO_DESCRIBE, ISO_FRAMES, ISO_HIT_IN_BOX, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT, ISO_VIEWPORT_GRID,
 } from "../../src/isolated.js";
 
 let SCROLLER = "", RANGE = "";
@@ -93,6 +93,7 @@ export class Doc {
 
   evaluate(fn: string, arg: any): any {
     if (fn === ISO_VIEWPORT) return [this.vw, this.vh];
+    if (fn === ISO_VIEWPORT_GRID) return [this.vw, this.vh, 1];
     if (fn === ISO_PLATFORM) return this.platform;
     if (fn === ISO_SCROLL) return [this.sx, this.sy];
     if (fn === ISO_FRAMES) return true;

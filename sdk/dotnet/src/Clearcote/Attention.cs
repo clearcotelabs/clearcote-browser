@@ -224,7 +224,7 @@ public static partial class Humanize
         double t = Tempo(page);   // HumanizeOptions.Preset: every planned duration x1.4 / x1.0 / x0.7 (as GlideAsync)
         if (t != 1.0) steps = steps.Select(s => s with { SleepMs = s.SleepMs * t }).ToList();
         await Pacing.WalkAsync(vp is { } v ? Pacing.KeepInView(steps, v.W, v.H) : steps,
-            (x, y) => page.Mouse.MoveAsync((float)x, (float)y), maxJump: Motion.HopCapPx(PersonaFor(page)), kind: kind)
+            WalkSend(page), maxJump: Motion.HopCapPx(PersonaFor(page)), kind: kind)
             .ConfigureAwait(false);
         st.X = steps[^1].X;
         st.Y = steps[^1].Y;
