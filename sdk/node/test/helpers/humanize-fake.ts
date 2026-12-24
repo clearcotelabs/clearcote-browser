@@ -6,7 +6,7 @@
 import { attachHumanize } from "../../src/humanize.js";
 import * as ISO from "../../src/isolated.js";
 import {
-  ISO_ACTIVE_FIELD, ISO_ACTIVE_VALUE, ISO_CSS_BOX, ISO_DESCRIBE, ISO_HIT_IN_BOX, ISO_LISTBOX_ROW, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT,
+  ISO_ACTIVE_FIELD, ISO_ACTIVE_VALUE, ISO_CSS_BOX, ISO_DESCRIBE, ISO_HIT_IN_BOX, ISO_LISTBOX_ROW, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT, ISO_VIEWPORT_GRID,
 } from "../../src/isolated.js";
 // lane F names, read through the module so this file still loads against an SDK without them
 const ISO_LABEL_OF: string = (ISO as any).ISO_LABEL_OF ?? "<no ISO_LABEL_OF>";
@@ -297,6 +297,7 @@ export function makeFake(opts: FakeOpts = {}) {
           if (e.startsWith(`(${ISO_SCROLL})`)) return { result: { value: [0, 0] } };
           if (e.startsWith(`(${ISO_PLATFORM})`)) return { result: { value: "Win32" } };
           if (e.startsWith(`(${ISO_VIEWPORT})`)) return { result: { value: [1280, 800] } };
+        if (e.startsWith(`(${ISO_VIEWPORT_GRID})`)) return { result: { value: [1280, 800, 1] } };
           if (e.startsWith(`(${ISO_SCROLL_BY})`)) return { result: { value: [0, 0] } };
           if (e.startsWith(`(${ISO_LABEL_BY_SEL})`)) {
             const a = argOf(e, ISO_LABEL_BY_SEL);

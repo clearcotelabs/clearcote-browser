@@ -252,6 +252,38 @@ async def walk_async(steps, move, clock=None, sleep=None, max_jump=MAX_JUMP_PX, 
 VIEW_MARGIN_PX = 2.0
 
 
+def grid_of(wh, prev=None):
+    """(devicePixelRatio, x, y of the page's corner on the screen, corner measured on a pointer event) of a
+    VIEWPORT_GRID answer; (1, 0, 0, True) for what it does not say. A corner only worked out (a new document)
+    does not replace the measured one of ``prev``."""
+    def num(k, bad):
+        try:
+            v = float(wh[k])
+            return v if math.isfinite(v) else bad
+        except Exception:  # noqa: BLE001 - no answer, or a plain [w, h] one
+            return bad
+    d = num(2, 1.0)
+    g = (d if d > 0 else 1.0, num(3, 0.0), num(4, 0.0), num(5, 1.0) != 0)
+    return prev if not g[3] and prev and prev[3] and prev[0] == g[0] else g
+
+
+def snap_px(v, dpr=1.0, origin=0.0):
+    """``v`` (CSS px in the page) on the nearest screen pixel. A mouse reports whole screen pixels, so a page
+    never sees one between two of them; the planned paths carry sub-pixel noise. ``origin``: where the page
+    starts on the screen (CSS px), which a scaled display does not put on a whole pixel."""
+    return math.floor((v + origin) * dpr + 0.5) / dpr - origin
+
+
+def snap_px_in(v, lo, hi, dpr=1.0, origin=0.0):
+    """``snap_px``, but a point inside [lo, hi) stays inside it: a click asked for at the very edge of an
+    element must not round onto its neighbour. An element thinner than a pixel keeps the plain rounding."""
+    s = snap_px(v, dpr, origin)
+    if not lo <= v < hi or lo <= s < hi:
+        return s
+    t = (math.ceil((lo + origin) * dpr) if s < lo else math.ceil((hi + origin) * dpr) - 1) / dpr - origin
+    return t if lo <= t < hi else s
+
+
 def keep_in_view(steps, vw, vh, margin=VIEW_MARGIN_PX):
     """``steps`` with every sample but the last moved inside the viewport ``vw`` x ``vh`` (``margin`` px
     in). The last sample -- where the move was aimed -- is never changed, and a move aimed outside the

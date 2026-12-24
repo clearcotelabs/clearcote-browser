@@ -12,7 +12,7 @@ try:   # absent before 0.52: the tests then run against the old humanizer and fa
 except ImportError:  # pragma: no cover
     S = None
 from clearcote._isolated import (
-    CSS_BOX, DESCRIBE, FRAMES, HIT_IN_BOX, PLATFORM, SCROLL, SCROLL_BY, VIEWPORT,
+    CSS_BOX, DESCRIBE, FRAMES, HIT_IN_BOX, PLATFORM, SCROLL, SCROLL_BY, VIEWPORT, VIEWPORT_GRID,
 )
 
 
@@ -132,7 +132,7 @@ class World:
 
     def evaluate(self, expr, arg=None, await_promise=False):
         d = self.d
-        if expr == VIEWPORT:
+        if expr in (VIEWPORT, VIEWPORT_GRID):
             return [d.vw, d.vh]
         if expr == PLATFORM:
             return d.platform

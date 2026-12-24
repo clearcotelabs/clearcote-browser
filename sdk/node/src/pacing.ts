@@ -205,6 +205,37 @@ export async function walk<S extends PacedStep>(
  *  arcs left the window near its edges and the page saw no events while the pointer was outside). */
 export const VIEW_MARGIN_PX = 2;
 
+/** The screen's pixel grid as the page sees it: its scale, and where the page's corner is on the screen (CSS px). */
+export interface PixelGrid { dpr: number; x: number; y: number; /** the corner was measured on a pointer event */ measured: boolean }
+
+/** The grid of an ISO_VIEWPORT_GRID answer; scale 1 at 0, 0 for what it does not say. A corner only worked out (a
+ * new document) does not replace the measured one of `prev`. */
+export function gridOf(wh: readonly number[] | null | undefined, prev?: PixelGrid): PixelGrid {
+  const num = (k: number, bad: number): number => {
+    const v = wh?.[k];
+    return typeof v === "number" && Number.isFinite(v) ? v : bad;
+  };
+  const dpr = num(2, 1);
+  const g = { dpr: dpr > 0 ? dpr : 1, x: num(3, 0), y: num(4, 0), measured: num(5, 1) !== 0 };
+  return !g.measured && prev?.measured && prev.dpr === g.dpr ? prev : g;
+}
+
+/** `v` (CSS px in the page) on the nearest screen pixel. A mouse reports whole screen pixels, so a page never
+ * sees one between two of them; the planned paths carry sub-pixel noise. `origin`: where the page starts on the
+ * screen (CSS px), which a scaled display does not put on a whole pixel. */
+export function snapPx(v: number, dpr = 1, origin = 0): number {
+  return Math.floor((v + origin) * dpr + 0.5) / dpr - origin;
+}
+
+/** `snapPx`, but a point inside [lo, hi) stays inside it: a click asked for at the very edge of an element must
+ * not round onto its neighbour. An element thinner than a pixel keeps the plain rounding. */
+export function snapPxIn(v: number, lo: number, hi: number, dpr = 1, origin = 0): number {
+  const s = snapPx(v, dpr, origin);
+  if (!(lo <= v && v < hi) || (lo <= s && s < hi)) return s;
+  const t = (s < lo ? Math.ceil((lo + origin) * dpr) : Math.ceil((hi + origin) * dpr) - 1) / dpr - origin;
+  return lo <= t && t < hi ? t : s;
+}
+
 /** `steps` with every sample but the last moved inside the viewport `vw` x `vh` (`margin` px in). The last
  *  sample -- where the move was aimed -- is never changed, and a move aimed outside the viewport is
  *  returned as it is. Only coordinates change. Port of _pacing.keep_in_view. */
