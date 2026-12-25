@@ -15,7 +15,7 @@
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white&labelColor=07080a)](https://discord.gg/WxvCjAnXZm)
 [![llms.txt](https://img.shields.io/badge/for%20agents-llms.txt-24292f?style=flat-square&logo=readme&logoColor=white)](llms.txt)
 
-### [Get the latest build free with GitHub →](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=hero-cta#free)
+### [Get the latest build with a free key →](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=hero-cta#free)
 
 [Website](https://www.clearcotelabs.com/?utm_source=github&utm_medium=readme&utm_content=hero-nav) · [Docs](https://www.clearcotelabs.com/docs?utm_source=github&utm_medium=readme&utm_content=hero-nav) · [Pricing](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=hero-nav) · [Playground](https://www.clearcotelabs.com/dashboard/playground?utm_source=github&utm_medium=readme&utm_content=hero-nav) · [Discord](https://discord.gg/WxvCjAnXZm)
 
@@ -53,9 +53,9 @@ To hear about new builds, click **Watch → Custom → Releases** at the top of 
 | **What it is** | A Chromium distribution (based on ungoogled-chromium) plus a stack of readable source patches |
 | **Works with** | Playwright, Puppeteer, and any tool that speaks the Chrome DevTools Protocol (CDP) |
 | **SDKs** | Python, Node.js / TypeScript, .NET. `launch()` returns a standard Playwright `Browser` |
-| **Runs on** | Windows x64, Linux x64 and arm64, Docker. Or hosted on our servers, with nothing to install |
+| **Runs on** | Windows x64, Linux x64 and arm64, macOS arm64, Docker. Or hosted on our servers, with nothing to install |
 | **License** | BSD-3-Clause for the code and patches. The open build is reproducible from this repo |
-| **Cost** | Open build: free. Latest build: free for one browser at a time with GitHub. Pro: $49/month. Hosted: €1 per GB |
+| **Cost** | Open build: free. Latest build: free for one browser at a time with a free key. Personal: $15/month. Pro: $49/month. Hosted: €1 per GB |
 | **Website** | [clearcotelabs.com](https://www.clearcotelabs.com/?utm_source=github&utm_medium=readme&utm_content=at-a-glance): docs, pricing, the dashboard and hosted browsers |
 | **For AI agents** | [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) · an [MCP server](mcp/) |
 
@@ -429,7 +429,7 @@ handshake and HTTP/2 settings agree too.
 - **Hardware and screen:** cores, memory, storage quota, screen size, colour depth, pixel ratio, `getScreenDetails()`, touch points.
 - **Locale and network:** timezone, languages, `Accept-Language`, `Intl` locale, geolocation, and a TLS and HTTP/2 shape that matches the claimed Chrome version. The licensed build also reports a coherent WebRTC IP.
 - **Long tail:** speech voices, media codecs, media devices, CSS media queries, battery, network information, keyboard layout.
-- **Input:** human-like, trusted mouse and keyboard input that keeps `navigator.webdriver` `false` (synthetic paths in the open build, recorded human paths in the licensed build).
+- **Input:** human-like, trusted mouse and keyboard input that keeps `navigator.webdriver` `false` (generated paths on every build; a Pro licence switches clicks at a position to recorded human paths).
 
 The patches that ship: [patches/](patches/) · the design plan they were built from, which also lists surfaces that were never built: [docs/PATCHES.md](docs/PATCHES.md) · the release gate that checks them: [docs/STEALTH-COHERENCE.md](docs/STEALTH-COHERENCE.md).
 
@@ -437,40 +437,45 @@ The patches that ship: [patches/](patches/) · the design plan they were built f
 
 ## Builds and tiers
 
-There is one open build and one licensed build. The licensed build is offered two ways.
+There is one open build and one licensed build. The licensed build is offered three ways.
 
-| | **Open build** | **Free with GitHub** | **Pro, $49/month** |
-|---|---|---|---|
-| Account | None | GitHub account at least 30 days old | Clearcote account |
-| Build | Open, reproducible from this repo | Latest licensed build | Latest licensed build |
-| New Chromium majors | About 2 months after release | The day they are built | The day they are built |
-| Private stealth patches, recorded human motion, profile library | No | Yes | Yes |
-| Older builds and version pinning | Open builds | Latest only | Yes |
-| Browsers at the same time | Unlimited | 1 | Up to 250, more on request |
-| Support | GitHub issues | GitHub issues | Email from the owner |
+| | **Open build** | **Free key** | **Personal, $15/month** | **Pro, $49/month** |
+|---|---|---|---|---|
+| Account | None | A GitHub account at least 30 days old, a card check (never charged) or a company Google account | Clearcote account | Clearcote account |
+| Build | Open, reproducible from this repo | Latest licensed build | Licensed build | Licensed build |
+| New Chromium majors | A few months after Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome |
+| Private stealth patches, profile library | No | Yes | Yes | Yes |
+| Humanized motion | Generated paths | Generated paths | Generated paths | Recorded from real people, for clicks at a position |
+| Older builds and version pinning | Open builds | Latest only | Yes | Yes |
+| Browsers at the same time | Unlimited | 1 | Up to 15 | Up to 250, more on request |
+| Support | GitHub issues | GitHub issues | GitHub issues and the docs | Email from the owner |
 
 - The open build has the full identity surface: personas, render noise, TLS profiles, humanized input. No tier unlocks more spoofing.
 - The licensed build adds stealth work that is kept private, so it is **not** reproducible from public source.
-- A licence key goes in `CLEARCOTE_LICENSE_KEY=cc_lic_...`, `license_key=` / `licenseKey`, or `clearcote login`. Free with GitHub needs SDK 0.30.0 or newer.
+- A licence key goes in `CLEARCOTE_LICENSE_KEY=cc_lic_...`, `license_key=` / `licenseKey`, or `clearcote login`. The free key and Personal need SDK 0.55.0 or newer.
 
-[Get it free with GitHub](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers#free) · [Get Pro](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers) · per-feature table: [Node](sdk/node/README.md#whats-in-each-tier)
+[Get a free key](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers#free) · [Get Pro](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers) · per-feature table: [Node](sdk/node/README.md#whats-in-each-tier)
 
-### Build availability (November 2026)
+### Build availability (December 2026)
 
-| Chromium | Licensed build (Free with GitHub, Pro) | Open build |
+| Chromium | Licensed build (free key, Personal, Pro) | Open build |
 |---|---|---|
-| **157** (`157.0.8103.78`) | **Available now** (Windows, Linux; Chrome's 11 November security update) | ~Jan 2027 |
-| **156** (`156.0.8078.47`) | Available (Windows, Linux) | ~Jan 2027 |
-| **155** (`155.0.8059.39`) | Available (newest on macOS) | ~Dec 2026 |
-| **154** (`154.0.8037.57`) | Available | ~Dec 2026 |
-| **153** (`153.0.8010.53`) | Available | ~Nov 2026 |
-| **152** (`152.0.7977.82`) | Available | ~Nov 2026 |
-| **151** (`151.0.7922.108`) | Available | **Available now** (`v0.1.0-pre.25`) |
-| **150** (`150.0.7871.114`) | Available | Available |
-| **149** (`149.0.7827.114`) | Available | Available |
+| **159** (`159.0.8154.113`) | **Available now** (Windows, Linux; macOS on `159.0.8154.59`) | Not open yet |
+| **158** (`158.0.8127.36`) | Available (Windows, Linux, macOS) | Not open yet |
+| **157** (`157.0.8103.78`) | Available (Windows, Linux) | Not open yet |
+| **156** (`156.0.8078.47`) | Available (Windows, Linux) | Not open yet |
+| **155** (`155.0.8059.39`) | Available (Windows, Linux, macOS) | Not open yet |
+| **154** (`154.0.8037.57`) | Available (Windows, Linux) | Not open yet |
+| **153** (`153.0.8010.53`) | Available (Windows, Linux) | Not open yet |
+| **152** (`152.0.7977.82`) | Available (Windows, Linux) | Not open yet |
+| **151** (`151.0.7922.108`) | Open build | **Available now** (`v0.1.0-pre.25`; Linux arm64 in `v0.1.0-pre.26`) |
+| **150** (`150.0.7871.114`) | Open build | Available |
+| **149** (`149.0.7827.114`) | Open build | Available |
 
-Open-build dates are estimates on a two-month cadence, not promises. Choose a major with
-`launch(version="157")`, or omit `version` for the newest your tier allows.
+The free key always runs the newest licensed build; Personal and Pro can also pin an older one. A major
+becomes an open build a few months after its licensed build (150 and 151 each took 78 days); there are no
+fixed dates. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
+The list the SDK reads is at [clearcotelabs.com/api/v1/versions](https://www.clearcotelabs.com/api/v1/versions).
 
 The open 151 build is an official, optimized Chromium build: the "page crashed!" / `STATUS_BREAKPOINT`
 crashes of the open 150 build are gone, and it starts as root in a container without extra
@@ -503,7 +508,8 @@ Guide: [docs/BUILDING.md](docs/BUILDING.md) · patches: [`patches/`](patches/) (
 
 **Is Clearcote free?**
 The open build is free and open source with no account. The latest licensed build is free for one browser
-at a time with a GitHub account, and Pro ($49/month) runs up to 250 at once. Hosted browsers cost €1 per GB.
+at a time with a free key. Personal ($15/month) runs up to 15 at once and Pro ($49/month) up to 250.
+Hosted browsers cost €1 per GB.
 
 **Do I have to change my Playwright code?**
 No. `launch()` returns a normal Playwright `Browser`. Replace `chromium.launch(...)` with `launch(...)` and keep the rest.
@@ -512,7 +518,7 @@ No. `launch()` returns a normal Playwright `Browser`. Replace `chromium.launch(.
 Puppeteer and any CDP client: yes, through the binary or a CDP endpoint. Selenium and WebDriver: no, because Clearcote is driven over CDP.
 
 **Which operating systems are supported?**
-Windows x64, Linux x64 and **macOS arm64** (Apple Silicon), plus the Docker image. The browser can present itself as
+Windows x64, Linux x64, Linux arm64 (open build) and **macOS arm64** (Apple Silicon), plus the Docker image. The browser can present itself as
 Windows, Linux, macOS or Android on any of them.
 The macOS build is **unsigned** — clear the quarantine flag after verifying it ([VERIFY.md](docs/VERIFY.md) §2a).
 macOS x64 (Intel) is not built; on an Intel Mac `launch()` still runs the Docker image through Docker Desktop

@@ -6,8 +6,8 @@ Site: https://clearcotelabs.com · Full docs for agents: https://clearcotelabs.c
 
 ## Status
 Pre-release, building in the open.
-- Open build: Chromium 151 (151.0.7922.108, v0.1.0-pre.25) on GitHub Releases, Windows x64 + Linux x64 (Linux arm64 in v0.1.0-pre.26), an official (optimized, DCHECK-free) build. New Chromium majors reach it roughly 2 months after release.
-- Licensed build (Free with GitHub and Pro): new Chromium majors the day they are built, ahead of the open build; Pro can also pin older builds. Current version: https://clearcotelabs.com/llms.txt
+- Open build: Chromium 151 (151.0.7922.108, v0.1.0-pre.25) on GitHub Releases, Windows x64 + Linux x64 (Linux arm64 in v0.1.0-pre.26), an official (optimized, DCHECK-free) build. New Chromium majors reach it a few months after the licensed build (150 and 151 each took 78 days).
+- Licensed build (free key, Personal and Pro): new Chromium majors usually within two weeks of Chrome, ahead of the open build; Personal and Pro can also pin older builds. Current version: https://clearcotelabs.com/llms.txt
 - SDK: `clearcote` 0.46.0 on PyPI, npm and NuGet (Python, Node, .NET).
 - Docker: `teamflatearth/clearcote` (tags `latest`, `0.1.0-pre.23`, `sdk-0.46.0`) — a CDP endpoint on :9222. Run it with `--shm-size=1g -p 127.0.0.1:9222:9222 --security-opt seccomp=<the profile from the image>`; see /docker/README.md.
 - MCP server: `clearcote-mcp` (PyPI / npm). Profile Manager desktop app 0.12.2 (Windows + Linux): https://github.com/clearcotelabs/clearcote-profile-manager
@@ -24,8 +24,9 @@ Command line (SDK 0.46.0, Python and Node): `clearcote install`, `clearcote info
 
 ## Tiers
 - Open source: no account, reproducible from public source, full engine-level fingerprint control.
-- Free with GitHub: the licensed build — newest Chromium, recorded human motion, private stealth patches, profile library — free for ONE browser at a time, always on the latest build. Sign in at https://clearcotelabs.com with a GitHub account at least 30 days old and claim a key under Licenses; it renews every 30 days. Needs SDK 0.30.0+.
-- Pro ($49/month): the same licensed build, plus older builds and version pinning, with up to 250 browsers at once (more on request; subscriptions started before 26 September 2026 keep their previous uncapped terms), plus email support from the owner.
+- Free key: the licensed build — newest Chromium, private stealth patches, profile library — free for ONE browser at a time, always on the latest build. Sign in at https://clearcotelabs.com and claim a key under Licenses with a GitHub account at least 30 days old, a card check (never charged) or a company Google account; it renews every 30 days. Needs SDK 0.55.0+.
+- Personal ($15/month): the same licensed build for up to 15 browsers at once, with older builds and version pinning. Needs SDK 0.55.0+.
+- Pro ($49/month): the same licensed build, plus older builds and version pinning, recorded human motion for clicks at a position, with up to 250 browsers at once (more on request; subscriptions started before 26 September 2026 keep their previous uncapped terms), plus email support from the owner.
 Use a key with `CLEARCOTE_LICENSE_KEY=cc_lic_...`, `license_key=` / `licenseKey`, or `clearcote login`. The licensed build is not reproducible from public source; no tier unlocks more spoofing. Pricing: https://clearcotelabs.com/pricing
 
 ## Principles
