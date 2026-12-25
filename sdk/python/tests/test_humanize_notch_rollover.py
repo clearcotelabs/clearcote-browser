@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from clearcote import _humanize, _humanize_async
-from clearcote._isolated import PLATFORM, VIEWPORT
+from clearcote._isolated import PLATFORM, VIEWPORT, VIEWPORT_GRID
 from clearcote._motion import (
     WHEEL_NOTCH_PX, make_persona, platform_from_navigator, rollover_rate, wheel_notches,
 )
@@ -51,7 +51,7 @@ class _World:
     def evaluate(self, expr, arg=None):
         if expr == PLATFORM:
             return self.platform
-        if expr == VIEWPORT:
+        if expr in (VIEWPORT, VIEWPORT_GRID):
             return [1280, 800]
         return None
 

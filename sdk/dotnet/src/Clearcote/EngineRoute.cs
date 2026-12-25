@@ -287,7 +287,7 @@ public static partial class Humanize
                 if (left > 0) await Task.Delay(left).ConfigureAwait(false);
             }
             // keep Playwright's own cursor position in sync, so a following press lands where the engine left it
-            try { await page.Mouse.MoveAsync((float)x, (float)y).ConfigureAwait(false); }
+            try { await MoveToAsync(page, x, y).ConfigureAwait(false); }
             catch (Exception) { /* best effort */ }
             st.X = x;
             st.Y = y;

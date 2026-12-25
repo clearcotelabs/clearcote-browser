@@ -31,7 +31,7 @@ vi.mock("../src/motion.js", async (importOriginal) => {
 });
 
 import { attachHumanize } from "../src/humanize.js";
-import { ISO_PLATFORM, ISO_VIEWPORT } from "../src/isolated.js";
+import { ISO_PLATFORM, ISO_VIEWPORT, ISO_VIEWPORT_GRID } from "../src/isolated.js";
 import { walk, trimTo, schedule, speedAt, STALL_MS, FAST_PX_PER_MS, MAX_JUMP_PX, jumpCap, nextIndex } from "../src/pacing.js";
 import { hopCapPx, makePersona, mulberry32, planAmbient, planMove } from "../src/motion.js";
 
@@ -51,6 +51,7 @@ const fakePage = (latMs: number) => {
       if (method === "Runtime.evaluate") {
         if (params.expression.startsWith(`(${ISO_PLATFORM})`)) return { result: { value: "Win32" } };
         if (params.expression.startsWith(`(${ISO_VIEWPORT})`)) return { result: { value: [1280, 800] } };
+        if (params.expression.startsWith(`(${ISO_VIEWPORT_GRID})`)) return { result: { value: [1280, 800, 1] } };
         return { result: { value: null } };
       }
       throw new Error(method);

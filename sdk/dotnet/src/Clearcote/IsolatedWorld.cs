@@ -294,6 +294,12 @@ public sealed class IsolatedWorld
 
     // The reads humanize makes, as functions of one JSON argument.
     internal const string Viewport = "() => [innerWidth, innerHeight]";
+
+    /// <summary>... with the page's scale and where its corner is on the screen: the grid a mouse reports on
+    /// (<see cref="Pacing.SnapPx"/>). The corner comes from the last pointer event itself (kept in the isolated world,
+    /// where the page cannot see it; last item 1); before the first one it is worked out from the window's size, whose
+    /// side and bottom borders are the same width, which an emulated viewport makes wrong (last item 0).</summary>
+    internal const string ViewportGrid = "() => { const g = globalThis; if (!g.__ccPx) { g.__ccPx = [0, 0, 0]; g.addEventListener('pointermove', (e) => { if (e.isTrusted) g.__ccPx = [e.screenX - e.clientX, e.screenY - e.clientY, 1]; }, { capture: true, passive: true }); } const m = g.__ccPx, b = (outerWidth - innerWidth) / 2; return [innerWidth, innerHeight, devicePixelRatio, m[2] ? m[0] : screenX + b, m[2] ? m[1] : screenY + outerHeight - innerHeight - b, m[2]]; }";
     // Two animation frames, at most `ms` (remembered per document): the engine walks without waiting for the page,
     // and what it walks into a page that has not drawn yet is lost (a fresh headless browser's first page, SC 216).
     internal const string Frames = @"(ms) => window.__ccFramed ? true : new Promise((done) => {

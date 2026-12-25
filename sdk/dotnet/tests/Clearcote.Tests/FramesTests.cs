@@ -56,6 +56,7 @@ public class FramesTests
             string Eval(string e)
             {
                 if (e.StartsWith($"({IsolatedWorld.Viewport})", StringComparison.Ordinal)) return V("[1280,800]");
+                if (e.StartsWith($"({IsolatedWorld.ViewportGrid})", StringComparison.Ordinal)) return V("[1280,800,1]");
                 if (e.StartsWith($"({IsolatedWorld.Scroll})", StringComparison.Ordinal)) return V("[0,0]");
                 if (e.StartsWith($"({IsolatedWorld.Platform})", StringComparison.Ordinal)) return V("\"Win32\"");
                 return V("null");

@@ -19,7 +19,7 @@ import pytest
 from clearcote import _forms
 from clearcote import _humanize_async as H
 from clearcote._isolated import (
-    ACTIVE_FIELD, ACTIVE_VALUE, CSS_BOX, DESCRIBE, HIT_IN_BOX, LISTBOX_ROW, PLATFORM, SCROLL, SCROLL_BY, VIEWPORT,
+    ACTIVE_FIELD, ACTIVE_VALUE, CSS_BOX, DESCRIBE, HIT_IN_BOX, LISTBOX_ROW, PLATFORM, SCROLL, SCROLL_BY, VIEWPORT, VIEWPORT_GRID,
 )
 from clearcote import _isolated as _iso
 
@@ -203,7 +203,7 @@ class World:
         f = self.p.focused
         if src == PLATFORM:
             return "Win32"
-        if src == VIEWPORT:
+        if src in (VIEWPORT, VIEWPORT_GRID):
             return [1280, 800]
         if src == SCROLL:
             return [0, 0]
