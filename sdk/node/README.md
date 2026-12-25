@@ -311,6 +311,40 @@ await pressAndHold(page.locator("#hold"), { duration: 2500, position: { x: 40, y
 
 It waits for the element and scrolls it into view, glides to a point inside it, pauses, presses and holds: `duration` ms (a fresh 2.8–3.8 s when not given), or until `until()` returns true (asked every 100 ms, may be async; `duration` is then the longest it may last, 15 s by default) — and lets go 160–350 ms after that, as a hand reacts. While the button is down the pointer drifts by a pixel now and then, never more than 2 px from the press, every move reporting the button held (`tremor: false` keeps it still). It resolves `true`, or `false` when `until` never became true, and the button is always released, also when `until` throws. Options: `position`, `button` (`"left"` / `"right"` / `"middle"`), `timeout` (for the element to show); a bad `duration` or `button` throws. `page.pressAndHold` / `locator.pressAndHold` exist once a page has `humanize: true` (they are not in Playwright's types: cast, or call the exported `pressAndHold(locator, opts)`), and run one at a time with the page's other input.
 
+### Challenge pages and unseen reads (`waitForChallenge`, `isolatedEvaluate`)
+
+`page.evaluate` runs in the page's own JavaScript world, so its DOM calls go through functions the page
+can replace. A full-page bot check (the interstitial shown before a site loads) can replace
+`querySelector` while it works: a script that polls for the check's response field there is seen, and
+the check restarts until it gives up. Measured on engine r79 (2026-12-24): polling
+`document.querySelector('[name=challenge-response]')` with `page.evaluate` looped 9 of 9 runs; the same read
+in an isolated world passed 3 of 3, and a page that was only waited on passed 9 of 9. Stock Playwright
+on genuine Chrome behaves the same way, so this is about where the script runs, not about the
+fingerprint.
+
+```ts
+import { launch, waitForChallenge, isolatedEvaluate } from "clearcote";
+
+await page.goto(url);
+if (!(await waitForChallenge(page, { timeout: 30000 }))) {
+  // still showing after 30 s: it wants a click, or this address is refused
+}
+const token = await isolatedEvaluate<string>(page,
+  (sel: string) => document.querySelector<HTMLInputElement>(sel)?.value, "[name=challenge-response]");
+```
+
+`waitForChallenge(page, { timeout })` resolves `true` as soon as no challenge page is showing (at once
+when there never was one) and `false` when one is still showing after `timeout` ms (default 30000; `0`
+checks once). `isolatedEvaluate(page, fn, arg?)` runs `fn` (a function, or the source of one; it may be
+async) with one JSON argument and resolves to its JSON value. Only the function's source is sent, so it
+cannot use variables from your code: pass them in `arg`. It rejects with `IsolatedEvaluateError` when
+the function throws or the page cannot be reached.
+
+An isolated world shares the DOM and nothing else: it does not see variables the page's scripts set
+(`window.foo`), it covers the main frame only, and the argument and result are JSON values. Neither
+helper clicks anything: a check that asks for a click still asks for it. Locators, `page.title()`
+and `page.content()` do not run in the page's world either and are safe during a challenge.
+
 ### Render-backend coherence check (`checkRenderCoherence`)
 
 A persona can claim a GPU, but if the page is actually painted by a software rasterizer (SwiftShader/llvmpipe — common headless with no GPU) a strict detector can tell:

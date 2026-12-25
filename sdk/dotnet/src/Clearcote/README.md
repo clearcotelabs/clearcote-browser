@@ -392,6 +392,38 @@ Python and Node SDKs patch their page objects, so ordinary `ClickAsync` stays ex
 wrote it and you opt in per call. The locator forms are strict like Playwright's (more than one match
 raises its strict-mode error), and a timeout is raised once, on the caller's deadline.
 
+## Challenge pages and unseen reads (`WaitForChallengeAsync`, `IsolatedEvaluateAsync`)
+
+`page.EvaluateAsync` runs in the page's own JavaScript world, so its DOM calls go through functions the page
+can replace. A full-page bot check (the interstitial shown before a site loads) can replace
+`querySelector` while it works: a script that polls for the check's response field there is seen, and
+the check restarts until it gives up. Measured on engine r79 (2026-12-24): polling
+`document.querySelector('[name=challenge-response]')` with `page.EvaluateAsync` looped 9 of 9 runs; the same read
+in an isolated world passed 3 of 3, and a page that was only waited on passed 9 of 9. Stock Playwright
+on genuine Chrome behaves the same way, so this is about where the script runs, not about the
+fingerprint.
+
+```csharp
+await page.GotoAsync(url);
+if (!await page.WaitForChallengeAsync(30000))
+{
+    // still showing after 30 s: it wants a click, or this address is refused
+}
+string? token = await page.IsolatedEvaluateAsync<string>(
+    "(sel) => document.querySelector(sel)?.value", "[name=challenge-response]");
+```
+
+`page.WaitForChallengeAsync(timeout)` returns `true` as soon as no challenge page is showing (at once
+when there never was one) and `false` when one is still showing after `timeout` ms (default 30000; `0`
+checks once). `page.IsolatedEvaluateAsync<T>(fn, arg)` runs the JavaScript function whose source is `fn`
+(it may be async) with one JSON-serialisable argument and returns its value as `T`; it throws
+`IsolatedEvaluateException` when the function throws or the page cannot be reached.
+
+An isolated world shares the DOM and nothing else: it does not see variables the page's scripts set
+(`window.foo`), it covers the main frame only, and the argument and result are JSON values. Neither
+helper clicks anything: a check that asks for a click still asks for it. Locators, `TitleAsync()`
+and `ContentAsync()` do not run in the page's world either and are safe during a challenge.
+
 ## A standing, stealthy CDP endpoint (`ServeAsync`)
 
 Launches the engine directly (not through Playwright), so `--enable-automation` is never added, and returns a

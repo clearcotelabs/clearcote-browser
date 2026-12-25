@@ -105,6 +105,34 @@ public sealed class IsolatedWorld
         return null;
     }
 
+    /// The whole Runtime.evaluate answer for <paramref name="expression"/> in the isolated world (a promise
+    /// is awaited), so a caller can tell a thrown script from a value. Throws when the page cannot be reached.
+    internal async Task<JsonElement> EvaluateRawAsync(string expression)
+    {
+        Exception? last = null;
+        for (int attempt = 0; attempt < 2; attempt++)   // a stale context (navigation) is re-created once
+        {
+            try
+            {
+                await EnsureAsync().ConfigureAwait(false);
+                var r = await _cdp!.SendAsync("Runtime.evaluate", new Dictionary<string, object>
+                {
+                    ["expression"] = expression,
+                    ["contextId"] = _ctx!.Value,
+                    ["returnByValue"] = true,
+                    ["awaitPromise"] = true,
+                }).ConfigureAwait(false);
+                return r?.Clone() ?? default;
+            }
+            catch (Exception e)
+            {
+                last = e;
+                _ctx = null;
+            }
+        }
+        throw last!;
+    }
+
     /// A raw CDP call on this page's session (DOM reads that run no script), or null when it fails.
     internal async Task<JsonElement?> SendAsync(string method, Dictionary<string, object>? args = null)
     {

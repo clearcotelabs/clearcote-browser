@@ -447,6 +447,37 @@ element to show). In `clearcote.async_api` it is awaited and `until` may be asyn
 headed run. Both default to off for a local launch (a cloud launch defaults `humanize` to on); everything
 stays standard Playwright when `humanize=False`.
 
+### Challenge pages and unseen reads (`wait_for_challenge`, `isolated_evaluate`)
+
+`page.evaluate` runs in the page's own JavaScript world, so its DOM calls go through functions the page
+can replace. A full-page bot check (the interstitial shown before a site loads) can replace
+`querySelector` while it works: a script that polls for the check's response field there is seen, and
+the check restarts until it gives up. Measured on engine r79 (2026-12-24): polling
+`document.querySelector('[name=challenge-response]')` with `page.evaluate` looped 9 of 9 runs; the same read
+in an isolated world passed 3 of 3, and a page that was only waited on passed 9 of 9. Stock Playwright
+on genuine Chrome behaves the same way, so this is about where the script runs, not about the
+fingerprint.
+
+```python
+from clearcote import launch, wait_for_challenge, isolated_evaluate
+
+page.goto(url)
+if not wait_for_challenge(page, timeout=30000):   # False: still showing after 30 s
+    ...                                            # it wants a click, or this address is refused
+token = isolated_evaluate(page, "(sel) => document.querySelector(sel)?.value", "[name=challenge-response]")
+```
+
+`wait_for_challenge(page, timeout=None)` returns `True` as soon as no challenge page is showing (at once
+when there never was one) and `False` when one is still showing after `timeout` ms (default 30000; `0`
+checks once). `isolated_evaluate(page, fn, arg=None)` runs the JavaScript function whose source is `fn`
+(it may be async) with one JSON argument and returns its JSON value; it raises `IsolatedEvaluateError`
+when the function throws or the page cannot be reached. In `clearcote.async_api` both are awaited.
+
+An isolated world shares the DOM and nothing else: it does not see variables the page's scripts set
+(`window.foo`), it covers the main frame only, and the argument and result are JSON values. Neither
+helper clicks anything: a check that asks for a click still asks for it. Locators, `page.title()`
+and `page.content()` do not run in the page's world either and are safe during a challenge.
+
 ### Render-backend coherence check (`check_render_coherence`)
 
 A persona can claim a GPU, but if the page is actually painted by a software rasterizer
@@ -989,6 +1020,7 @@ Profiles are JSON at `~/.clearcote/profiles/<name>.json` (set `CLEARCOTE_PROFILE
 - `executable_path(executable_path=None, cache_dir=None, quiet=False)` → `str` — resolve (download/verify if needed) the chrome.exe path.
 - `download(cache_dir=None, quiet=False)` → `str` — pre-fetch + verify without launching.
 - `Profile` — `Profile(name, options)`, `.save(path=None)`, `Profile.load(name)`, `.launch(**overrides)`, `.launch_persistent_context(dir, **overrides)`; plus `list_profiles()`, `load_profile(name)`.
+- `wait_for_challenge(page, timeout=None)` → `bool`, `isolated_evaluate(page, fn, arg=None)` → JSON value, `IsolatedEvaluateError` ([Challenge pages and unseen reads](#challenge-pages-and-unseen-reads-wait_for_challenge-isolated_evaluate)).
 - `RELEASE` — the pinned release metadata (tag, version, sha256).
 
 ## Binary resolution & verification

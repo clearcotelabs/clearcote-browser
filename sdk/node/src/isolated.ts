@@ -132,6 +132,26 @@ export class IsolatedWorld {
     return undefined;
   }
 
+  /** @internal The whole Runtime.evaluate answer for `expression` in the isolated world (a promise is
+   *  awaited), so a caller can tell a thrown script from a value. Rejects when the page cannot be reached. */
+  async evaluateRaw(expression: string): Promise<any> {
+    let last: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) { // a stale context (navigation) is re-created once
+      let world: Promise<WorldCtx> | undefined;
+      try {
+        const e = await this.ensure();
+        world = e.world;
+        return await e.cdp.send("Runtime.evaluate", {
+          expression, contextId: (await world).id, returnByValue: true, awaitPromise: true,
+        });
+      } catch (err) {
+        last = err;
+        this.drop(world);
+      }
+    }
+    throw last;
+  }
+
   /** A raw CDP call on this page's session (DOM reads that run no script), or undefined. */
   async send<T = any>(method: string, params?: Record<string, unknown>): Promise<T | undefined> {
     try {

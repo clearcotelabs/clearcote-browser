@@ -147,12 +147,16 @@ from .cloud import (
 from ._docker import DockerUnavailableError, docker_requested, launch_docker
 
 from ._hold import press_and_hold
+from ._challenge import IsolatedEvaluateError, isolated_evaluate, wait_for_challenge
 
 __all__ = [
     "launch",
     "HumanizeOptions",
     "ClearcoteStrictError",
     "press_and_hold",
+    "isolated_evaluate",
+    "wait_for_challenge",
+    "IsolatedEvaluateError",
     "Cloud",
     "AsyncCloud",
     "CloudError",
