@@ -380,10 +380,15 @@ def _first_press_after_load(seed, clock, text_len):
 def test_attention_read_pause_scales_with_text(clock, seed):
     p_short, short = _first_press_after_load(seed, clock, 120)
     p_long, long_ = _first_press_after_load(seed, clock, 20000)
-    reads = [e for e in trace(p_short) if e[0] == "read"]
-    assert reads and 800.0 <= reads[0][1] <= 4000.0
-    assert short >= 800.0, short
-    assert long_ - short >= 1500.0, (short, long_)
+    # Compare the pauses, not the time to the press: that also holds the glide (and at times a scroll), which
+    # varies by hundreds of ms. The pauses themselves are always over 1900 ms apart for these seeds.
+    read_short, read_long = ([e[1] for e in trace(p) if e[0] == "read"] for p in (p_short, p_long))
+    assert len(read_short) == len(read_long) == 1
+    assert 800.0 <= read_short[0] and read_long[0] <= 4000.0
+    assert read_long[0] - read_short[0] >= 1500.0, (read_short, read_long)
+    # and the press waits for the pause
+    assert short >= read_short[0] - 1.0, (short, read_short)
+    assert long_ >= read_long[0] - 1.0, (long_, read_long)
     assert [e for e in trace(p_long) if e[0] == "drift"], "the hand drifts while reading"
 
 

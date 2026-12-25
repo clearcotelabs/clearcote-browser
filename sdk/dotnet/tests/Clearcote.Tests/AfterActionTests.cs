@@ -301,8 +301,15 @@ public class AfterActionTests
         {
             var s = await FirstPress(seed, 120);
             var l = await FirstPress(seed, 20000);
-            Assert.True(s.Ms >= 790, $"{seed}: short page {s.Ms:F0} ms");
-            Assert.True(l.Ms - s.Ms >= 1400, $"{seed}: {s.Ms:F0} vs {l.Ms:F0} ms");
+            // Compare the pauses, not the time to the press: that also holds the glide (and at times a scroll), which
+            // varies by hundreds of ms (failed in CI). The pauses themselves are always over 1900 ms apart for these seeds.
+            double shortRead = (double)Assert.Single(Trace(s.F.Page), e => (string)e[0] == "read")[1];
+            double longRead = (double)Assert.Single(Trace(l.F.Page), e => (string)e[0] == "read")[1];
+            Assert.True(shortRead >= 800, $"{seed}: short page's pause {shortRead:F0} ms");
+            Assert.True(longRead - shortRead >= 1500, $"{seed}: pauses {shortRead:F0} vs {longRead:F0} ms");
+            // and the press waits for the pause (10 ms for the real clock)
+            Assert.True(s.Ms >= shortRead - 10, $"{seed}: press at {s.Ms:F0}, pause {shortRead:F0} ms");
+            Assert.True(l.Ms >= longRead - 10, $"{seed}: press at {l.Ms:F0}, pause {longRead:F0} ms");
             Assert.Contains(Trace(l.F.Page), e => (string)e[0] == "drift");
         }
     }
