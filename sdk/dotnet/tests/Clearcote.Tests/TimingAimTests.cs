@@ -129,8 +129,10 @@ public class TimingAimTests
         Assert.Equal(Motion.TimingTraitsOf(a), Motion.TimingTraitsOf(b));
         var fns = new Func<Persona, double>[] { p => Motion.ClickHold(p), p => Motion.KeyDwell(p),
             p => Motion.DragDwell(p).GrabMs, p => Motion.DblclickGap(p), p => Motion.PauseMs(p, 220, 480) };
+        // Two draws can still be equal: both clamped to the same edge of the band (KeyDwell: 0.43 % of pairs),
+        // so "19 of 20 differ" failed about 1 run in 300. A draw from the persona's seed would differ 0 of 20 times.
         foreach (var fn in fns)
-            Assert.True(Enumerable.Range(0, 20).Count(_ => fn(a) != fn(b)) >= 19);
+            Assert.True(Enumerable.Range(0, 20).Count(_ => fn(a) != fn(b)) >= 10);
     }
 
     [Fact]
