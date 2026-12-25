@@ -309,8 +309,16 @@ describe("attention", () => {
   it.each(SEEDS)("%s: the read pause scales with the page's text", async (seed) => {
     const s = await firstPress(seed, 120);
     const l = await firstPress(seed, 20000);
-    expect(s.ms).toBeGreaterThanOrEqual(800);
-    expect(l.ms - s.ms).toBeGreaterThanOrEqual(1500);
+    // Compare the pauses, not the time to the press: that also holds the glide (and at times a scroll), which
+    // varies by hundreds of ms. The pauses themselves are always over 1900 ms apart for these seeds.
+    const reads = [s, l].map(({ f }) => trace(f).filter((e) => e[0] === "read").map((e) => e[1] as number));
+    expect(reads.map((r) => r.length)).toEqual([1, 1]);
+    const [short, long] = [reads[0][0], reads[1][0]];
+    expect(short).toBeGreaterThanOrEqual(800);
+    expect(long - short).toBeGreaterThanOrEqual(1500);
+    // and the press waits for the pause
+    expect(s.ms).toBeGreaterThanOrEqual(short - 1);
+    expect(l.ms).toBeGreaterThanOrEqual(long - 1);
     expect(trace(l.f).some((e) => e[0] === "drift")).toBe(true);
   }, 120_000);
 
