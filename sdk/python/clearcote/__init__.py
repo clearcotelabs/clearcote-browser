@@ -70,6 +70,7 @@ from ._launchopts import (  # noqa: F401  (web_bluetooth_args re-exported for te
     macos_keychain_args,
     serve_infobar_args,
     serve_needs_no_sandbox,
+    serve_sandbox_retry,
     extension_args,
     warn_unsupported_engine_options,
     portable_args,

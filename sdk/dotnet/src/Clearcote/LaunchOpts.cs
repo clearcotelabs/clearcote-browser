@@ -1335,6 +1335,25 @@ public static class LaunchOpts
     public static bool ServeNeedsNoSandbox(string osTag, uint? uid, IEnumerable<string> args)
         => osTag == "linux" && uid == 0 && !args.Contains("--no-sandbox");
 
+    /// What Chromium prints when its Linux sandbox cannot start: the setuid helper is not root-owned
+    /// 4755 ("The SUID sandbox helper binary was found, but is not configured correctly"), there is no
+    /// sandbox at all ("No usable sandbox!"), or the namespace sandbox was refused ("Failed to move to
+    /// new namespace").
+    static readonly Regex SandboxFailure = new("sandbox|namespace", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// True when a served browser that EXITED before its CDP endpoint came up should get one more start
+    /// with --no-sandbox: Linux, the caller did not pass --no-sandbox, and the browser's last output
+    /// names Chromium's sandbox.
+    ///
+    /// ServeNeedsNoSandbox covers root. A normal user hits the same wall where the namespace sandbox
+    /// cannot start and the setuid helper next to a user-space download is not root-owned 4755: in
+    /// Docker under the default seccomp profile (the Hermes Agent image runs as user hermes), or on a
+    /// host with unprivileged user namespaces switched off (Ubuntu 24's AppArmor rule). Chromium aborts
+    /// at once, and serve used to report a timeout. Only a failed start is retried, so a host where the
+    /// sandbox works keeps it, Clearcote's own Docker image with its seccomp profile among them.
+    public static bool ServeSandboxRetry(string osTag, IEnumerable<string> args, string stderrTail)
+        => osTag == "linux" && !args.Contains("--no-sandbox") && SandboxFailure.IsMatch(stderrTail ?? "");
+
     /// The switch that keeps the engine's "unsupported command-line flag" warning bar off a served
     /// browser. Any flag on Chromium's list raises it, --no-sandbox among them (which serve adds as
     /// root on Linux), and it lands on the first tab: 56px off that tab's innerHeight, a frame
