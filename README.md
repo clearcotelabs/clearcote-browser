@@ -461,26 +461,27 @@ There is one open build and one licensed build. The licensed build is offered th
 | Chromium | Licensed build (free key, Personal, Pro) | Open build |
 |---|---|---|
 | **159** (`159.0.8154.113`) | **Available now** (Windows, Linux; macOS on `159.0.8154.59`) | Not open yet |
-| **158** (`158.0.8127.36`) | Available (Windows, Linux, macOS) | Not open yet |
+| **158** (`158.0.8127.36`; open `158.0.8127.107`) | Available (Windows, Linux, macOS) | **Available now**, pre-release ([`v0.1.0-pre.27`](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27), Windows + Linux x64) |
 | **157** (`157.0.8103.78`) | Available (Windows, Linux) | Not open yet |
 | **156** (`156.0.8078.47`) | Available (Windows, Linux) | Not open yet |
 | **155** (`155.0.8059.39`) | Available (Windows, Linux, macOS) | Not open yet |
 | **154** (`154.0.8037.57`) | Available (Windows, Linux) | Not open yet |
 | **153** (`153.0.8010.53`) | Available (Windows, Linux) | Not open yet |
 | **152** (`152.0.7977.82`) | Available (Windows, Linux) | Not open yet |
-| **151** (`151.0.7922.108`) | Open build | **Available now** (`v0.1.0-pre.25`; Linux arm64 in `v0.1.0-pre.26`) |
+| **151** (`151.0.7922.108`) | Open build | Available (`v0.1.0-pre.25`; Linux arm64 in `v0.1.0-pre.26`). The SDK installs this one without a key |
 | **150** (`150.0.7871.114`) | Open build | Available |
 | **149** (`149.0.7827.114`) | Open build | Available |
 
 The free key always runs the newest licensed build; Personal and Pro can also pin an older one. A major
-becomes an open build a few months after its licensed build (150 and 151 each took 78 days); there are no
-fixed dates. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
+becomes an open build some time after its licensed build, and not every major does: the open build went from
+151 straight to 158. There are no fixed dates. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
 The list the SDK reads is at [clearcotelabs.com/api/v1/versions](https://www.clearcotelabs.com/api/v1/versions).
 
-The open 151 build is an official, optimized Chromium build: the "page crashed!" / `STATUS_BREAKPOINT`
-crashes of the open 150 build are gone, and it starts as root in a container without extra
-capabilities. It also adds authenticated SOCKS5 and SOCKS5 UDP relaying, and more GPU, WebGL, WebGPU,
-window and screen coherence.
+The open 158 build carries the same public patch set as the open 151 build, moved to Chromium 158. It is a
+pre-release, so the SDK does not download it yet: get it from [Releases](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27) and
+[point Playwright at it](#using-a-plain-binary-instead-of-the-sdk), or pass its path to the SDK as
+`executable_path` / `executablePath`. Like 151 it is an official, optimized Chromium build with
+authenticated SOCKS5, SOCKS5 UDP relaying, and GPU, WebGL, WebGPU, window and screen coherence.
 
 ---
 

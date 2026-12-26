@@ -52,15 +52,15 @@ check, not a default.
 
 --- a/third_party/angle/src/libANGLE/Shader.cpp
 +++ b/third_party/angle/src/libANGLE/Shader.cpp
-@@ -14,6 +14,7 @@
- 
+@@ -11,6 +11,7 @@
  #include "libANGLE/Shader.h"
+ #include "common/unsafe_buffers.h"
  
 +#include <cstdlib>
  #include <functional>
  #include <sstream>
  
-@@ -570,11 +571,122 @@
+@@ -567,11 +568,123 @@
      return static_cast<int>(mState.mCompiledState->translatedSource->length()) + 1;
  }
  
@@ -128,9 +128,10 @@ check, not a default.
 +        return real;
 +    }
 +    // Already HLSL means a real D3D backend; keep the honest translation. Makes this a strict
-+    // no-op in the Windows build even with the variable set.
++    // no-op in the Windows build even with the variable set. (152 dropped the D3D9 backend and
++    // with it SH_HLSL_3_0_OUTPUT; 4.1 is the only HLSL dialect ANGLE can emit now.)
 +    const ShShaderOutput output = context->getCompiler()->getShaderOutputType();
-+    if (output == SH_HLSL_4_1_OUTPUT || output == SH_HLSL_3_0_OUTPUT)
++    if (output == SH_HLSL_4_1_OUTPUT)
 +    {
 +        return real;
 +    }
@@ -184,7 +185,7 @@ check, not a default.
      if (debugInfo.empty())
      {
          return 0;
-@@ -614,7 +726,7 @@
+@@ -611,7 +724,7 @@
                                                char *buffer)
  {
      resolveCompile(context);
@@ -195,7 +196,7 @@ check, not a default.
  
 --- a/third_party/angle/src/libANGLE/Shader.h
 +++ b/third_party/angle/src/libANGLE/Shader.h
-@@ -212,6 +212,12 @@
+@@ -211,6 +211,12 @@
                        const ShShaderOutput &outputType,
                        const ShBuiltInResources &resources);
  

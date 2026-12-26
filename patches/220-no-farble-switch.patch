@@ -14,22 +14,39 @@ NOTE: the switch is a raw string literal rather than a declared constant in
 ungoogled_switches.h, unlike every other clearcote switch. Left as-found; promoting it is
 a follow-up, not a capture.
 
---- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-+++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-@@ -1349,12 +1349,12 @@
-     // creating the ImageDataBuffer when the fingerprint switch is enabled.
-     const base::CommandLine* command_line =
-         base::CommandLine::ForCurrentProcess();
--    if (!from_bridge && command_line->HasSwitch(switches::kFingerprint) &&
-+    if (!from_bridge && (command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble")) &&
-         // clearcote: this snapshot path is rendering-context agnostic -- a WebGL canvas's
-         // toDataURL() lands here too. Only the 2D case follows the canvas-noise toggle;
-         // everything else stays on the process-wide gate.
-         ((RenderingContext() && RenderingContext()->IsRenderingContext2D())
-              ? ungoogled::CanvasNoiseEnabled()
-              : ungoogled::FingerprintNoiseEnabled())) {
-       // Per-site farbling: derive the seed from this canvas's eTLD+1.
-       const SecurityOrigin* origin =
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -36,6 +36,8 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/dcheck_is_on.h"
+ #include "base/debug/dump_without_crashing.h"
+ #include "base/i18n/time_formatting.h"
+@@ -50,6 +52,8 @@
+ #include "cc/animation/animation_timeline.h"
+ #include "cc/input/overscroll_behavior.h"
+ #include "cc/input/scroll_snap_data.h"
++#include "components/ungoogled/ungoogled_switches.h"
++#include "components/ungoogled/farble_seed.h"
+ #include "mojo/public/cpp/bindings/lib/wtf_hash_util.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+--- a/third_party/blink/renderer/core/dom/element.cc
++++ b/third_party/blink/renderer/core/dom/element.cc
+@@ -33,8 +33,10 @@
+ #include <ranges>
+ #include <utility>
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "cc/input/snap_selection_strategy.h"
++#include "components/ungoogled/ungoogled_switches.h"
+ #include "components/viz/common/surfaces/tracked_element_rects.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/mojom/scroll/scroll_enums.mojom-blink.h"
 --- a/third_party/blink/renderer/core/dom/range.cc
 +++ b/third_party/blink/renderer/core/dom/range.cc
 @@ -23,6 +23,8 @@
@@ -40,55 +57,21 @@ a follow-up, not a capture.
 +#include "components/ungoogled/ungoogled_switches.h"
  #include "third_party/blink/renderer/core/dom/range.h"
  
- #include "third_party/blink/renderer/core/display_lock/display_lock_document_state.h"
---- a/third_party/blink/renderer/core/dom/element.cc
-+++ b/third_party/blink/renderer/core/dom/element.cc
-@@ -32,9 +32,11 @@
- #include <memory>
- #include <utility>
- 
-+#include "base/command_line.h"
- #include "base/containers/adapters.h"
- #include "base/feature_list.h"
- #include "cc/input/snap_selection_strategy.h"
-+#include "components/ungoogled/ungoogled_switches.h"
- #include "components/viz/common/surfaces/tracked_element_rects.h"
- #include "third_party/blink/public/common/features.h"
- #include "third_party/blink/public/mojom/scroll/scroll_enums.mojom-blink.h"
---- a/third_party/blink/renderer/core/dom/document.cc
-+++ b/third_party/blink/renderer/core/dom/document.cc
-@@ -35,6 +35,8 @@
- #include <utility>
- 
- #include "base/auto_reset.h"
-+#include "base/command_line.h"
-+#include "base/strings/string_number_conversions.h"
- #include "base/containers/adapters.h"
- #include "base/debug/dump_without_crashing.h"
- #include "base/i18n/time_formatting.h"
-@@ -48,6 +50,8 @@
- #include "cc/animation/animation_timeline.h"
- #include "cc/input/overscroll_behavior.h"
- #include "cc/input/scroll_snap_data.h"
-+#include "components/ungoogled/ungoogled_switches.h"
-+#include "components/ungoogled/farble_seed.h"
- #include "mojo/public/cpp/bindings/lib/wtf_hash_util.h"
- #include "mojo/public/cpp/bindings/pending_remote.h"
- #include "mojo/public/cpp/bindings/remote.h"
---- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
-+++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
-@@ -136,7 +136,7 @@
-                                   Vector<unsigned char>* encoded_image,
-                                   uint64_t effective_seed) const {
-   const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
--  if (command_line->HasSwitch(switches::kFingerprint)) {
-+  if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
-     // shuffle subchannel color data within the pixmap, keyed by the per-site
-     // seed threaded in from the caller (0 = global fallback).
-     StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info(), 0, 0, effective_seed);
+ #include "base/check.h"
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+@@ -1476,7 +1476,7 @@
+     // creating the ImageDataBuffer when the fingerprint switch is enabled.
+     const base::CommandLine* command_line =
+         base::CommandLine::ForCurrentProcess();
+-    if (!from_bridge && command_line->HasSwitch(switches::kFingerprint) &&
++    if (!from_bridge && (command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble")) &&
+         // clearcote: this snapshot path is rendering-context agnostic -- a WebGL canvas's
+         // toDataURL() lands here too. Only the 2D case follows the canvas-noise toggle;
+         // everything else stays on the process-wide gate.
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-@@ -619,7 +619,7 @@
+@@ -1043,7 +1043,7 @@
      }
  
      const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -97,7 +80,7 @@ a follow-up, not a capture.
          ungoogled::CanvasNoiseEnabled()) {
        // Per-site farbling: derive the seed from this context's eTLD+1.
        const SecurityOrigin* origin =
-@@ -1303,7 +1303,7 @@
+@@ -1788,7 +1788,7 @@
  
    // Scale text metrics if enabled
    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -106,6 +89,26 @@ a follow-up, not a capture.
      // Per-site farbling: derive the seed from this context's eTLD+1 instead
      // of the raw global switch value. Downstream hashing is unchanged.
      const SecurityOrigin* origin =
+--- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+@@ -191,7 +191,7 @@
+ uint32_t getNoiseData(uint32_t number_of_frames) {
+     // 获取命令行参数
+     const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-    if (command_line->HasSwitch(switches::kFingerprint)) {
++    if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
+         std::string fingerprint_str = command_line->GetSwitchValueASCII(switches::kFingerprint);
+         if (!fingerprint_str.empty()) {
+             // 组合指纹字符串、帧数和常量"audio"
+@@ -213,7 +213,7 @@
+ // 生成基于指纹的采样率噪声（范围 ±0.01）
+ float getSampleRateNoise(float sample_rate, const std::string& fingerprint_str) {
+     const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-    if (command_line->HasSwitch(switches::kFingerprint)) {
++    if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
+         if (!fingerprint_str.empty()) {
+             std::string combined = fingerprint_str + std::to_string(static_cast<int>(sample_rate)) + "samplerate";
+             uint32_t hash = std::hash<std::string>{}(combined);
 --- a/third_party/blink/renderer/modules/webgl/gpu_fingerprint.cc
 +++ b/third_party/blink/renderer/modules/webgl/gpu_fingerprint.cc
 @@ -68,7 +68,7 @@
@@ -126,23 +129,14 @@ a follow-up, not a capture.
      std::string platform = "windows";  // Default platform
  
      if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
---- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-+++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-@@ -179,7 +179,7 @@
- uint32_t getNoiseData(uint32_t number_of_frames) {
-     // 获取命令行参数
-     const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
--    if (command_line->HasSwitch(switches::kFingerprint)) {
-+    if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
-         std::string fingerprint_str = command_line->GetSwitchValueASCII(switches::kFingerprint);
-         if (!fingerprint_str.empty()) {
-             // 组合指纹字符串、帧数和常量"audio"
-@@ -201,7 +201,7 @@
- // 生成基于指纹的采样率噪声（范围 ±0.01）
- float getSampleRateNoise(float sample_rate, const std::string& fingerprint_str) {
-     const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
--    if (command_line->HasSwitch(switches::kFingerprint)) {
-+    if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
-         if (!fingerprint_str.empty()) {
-             std::string combined = fingerprint_str + std::to_string(static_cast<int>(sample_rate)) + "samplerate";
-             uint32_t hash = std::hash<std::string>{}(combined);
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -150,7 +150,7 @@
+                                   Vector<unsigned char>* encoded_image,
+                                   uint64_t effective_seed) const {
+   const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-  if (command_line->HasSwitch(switches::kFingerprint)) {
++  if ((command_line->HasSwitch(switches::kFingerprint) && !command_line->HasSwitch("cc-no-farble"))) {
+     // shuffle subchannel color data within the pixmap, keyed by the per-site
+     // seed threaded in from the caller (0 = global fallback).
+     StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info(), 0, 0, effective_seed);

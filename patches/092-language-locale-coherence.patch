@@ -1,17 +1,20 @@
+158: base::i18n::SetICUDefaultLocale() is gone and only a few classes may set the ICU default, so the
+call goes through blink::LocaleController. An active DevTools locale override is left in force.
+
 --- a/third_party/blink/renderer/core/frame/navigator_language.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_language.cc
-@@ -5,6 +5,10 @@
+@@ -4,6 +4,10 @@
+ 
  #include "third_party/blink/renderer/core/frame/navigator_language.h"
  
- #include "base/command_line.h"
-+#include "base/i18n/rtl.h"
 +#include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/inspector/locale_controller.h"
 +#include "third_party/blink/renderer/platform/wtf/wtf.h"
 +#include "v8/include/v8-isolate.h"
  #include "services/network/public/cpp/features.h"
- #include "third_party/blink/public/common/switches.h"
- #include "third_party/blink/renderer/core/frame/web_feature.h"
-@@ -68,6 +72,24 @@
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+ #include "third_party/blink/renderer/platform/language.h"
+@@ -65,6 +69,24 @@
    languages_ = ParseAndSanitize(languages);
  }
  
@@ -27,7 +30,7 @@
 +                           const Vector<String>& languages) {
 +  if (languages.empty() || !IsMainThread())
 +    return;
-+  base::i18n::SetICUDefaultLocale(languages.front().Utf8());
++  LocaleController::instance().SetEmbedderLanguage(languages.front());
 +  if (context && context->GetIsolate())
 +    context->GetIsolate()->LocaleConfigurationChangeNotification();
 +}
@@ -36,7 +39,7 @@
  void NavigatorLanguage::EnsureUpdatedLanguage() {
    String accept_languages_override;
    probe::ApplyAcceptLanguageOverride(execution_context_,
-@@ -80,6 +102,7 @@
+@@ -77,6 +99,7 @@
      // Mark the language as dirty, so that if the override is removed, the
      // language will be updated.
      languages_dirty_ = true;
@@ -44,7 +47,7 @@
      return;
    }
  
-@@ -98,6 +121,7 @@
+@@ -89,6 +112,7 @@
        languages_ = Vector<String>({languages_.front()});
      }
      languages_dirty_ = false;
@@ -52,3 +55,41 @@
    }
  }
  
+--- a/third_party/blink/renderer/core/inspector/locale_controller.cc
++++ b/third_party/blink/renderer/core/inspector/locale_controller.cc
+@@ -66,6 +66,21 @@
+   return String();
+ }
+ 
++void LocaleController::SetEmbedderLanguage(const String& language) {
++  DCHECK(IsMainThread());
++  std::optional<base::i18n::LanguageTag> tag =
++      base::i18n::GetLanguageTagFromString(language.Ascii());
++  if (!tag) {
++    return;
++  }
++  base::AutoLock locker(lock_);
++  embedder_locale_ = *tag;
++  if (locale_override_.empty()) {
++    base::i18n::SetDefaultIcuLocale(base::i18n::DefaultIcuLocaleSetterKey(),
++                                    *tag);
++  }
++}
++
+ void LocaleController::UpdateLocale(const base::i18n::LanguageTag& locale) {
+   base::i18n::SetDefaultIcuLocale(base::i18n::DefaultIcuLocaleSetterKey(),
+                                   locale);
+--- a/third_party/blink/renderer/core/inspector/locale_controller.h
++++ b/third_party/blink/renderer/core/inspector/locale_controller.h
+@@ -20,6 +20,11 @@
+ 
+   String SetLocaleOverride(const String& locale, bool is_claiming_override);
+ 
++  // clearcote: make `language` the ICU default locale of this process. It lives here because
++  // only this class may set that default. A DevTools locale override stays in force; the
++  // language applies once the override is cleared. Main thread only.
++  void SetEmbedderLanguage(const String& language);
++
+  private:
+   LocaleController();
+   ~LocaleController() = default;

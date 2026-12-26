@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 00 — fetch the pinned ungoogled-chromium tooling + Chromium source, then prune binaries.
-# Run on a capable Linux host. Produces a pruned, vanilla Chromium 151 source tree.
+# Run on a capable Linux host. Produces a pruned, vanilla Chromium 158 source tree.
 #
 #   WORK   working dir (default: ~/clearcote-build)
 set -euo pipefail
 WORK="${WORK:-$HOME/clearcote-build}"
-UG_TAG="151.0.7922.108-1"        # ungoogled-chromium tag -> pins Chromium 151.0.7922.108 (commit ecbcc4c1413c961e37d4224f787fecb8534b1505)
-UGW_TAG="151.0.7922.108-1.1"     # ungoogled-chromium-windows overlay tag (commit 0314145a88835602a48d656fd9836e5f5644721c)
+UG_TAG="158.0.8127.107-1"        # ungoogled-chromium tag -> pins Chromium 158.0.8127.107 (commit 643d2e496b5d3ba60edac287e2fd9a04c8d08dbf)
+UGW_TAG="158.0.8127.107-1.1"     # ungoogled-chromium-windows overlay tag (commit 1beacf7de96951ea34d370a499b95a21ac31292e)
 mkdir -p "$WORK"; cd "$WORK"
 
 # pinned tooling (the exact tags this release was built from)
@@ -37,8 +37,9 @@ fetch_dep() { # url  rev  dest(relative to build/src)
     touch "$dest/.clearcote-pinned"
   fi
 }
-fetch_dep "$CGIT/external/github.com/microsoft/webauthn.git"        273689d1d54232f0c316b31f596e7928acb1cd5a third_party/microsoft_webauthn/src
-fetch_dep "$CGIT/external/github.com/microsoft/DirectX-Headers.git" 62c23d5ec700659453c6fe89d296554b2a5e7edc third_party/microsoft_dxheaders/src
+fetch_dep "$CGIT/external/github.com/microsoft/webauthn.git"        ef82c157125a0490e05f6ea82a7adb1b8e1bad08 third_party/microsoft_webauthn/src
+fetch_dep "$CGIT/external/github.com/microsoft/DirectX-Headers.git" 07b94cba474be6cdfd934febdbd0b21ca0524187 third_party/microsoft_dxheaders/src
+fetch_dep "$CGIT/external/github.com/microsoft/multimedia-redirection.git" 8b1d8893d126547309f1bab8d8232418aa7c7109 third_party/microsoft_multimedia_redirection/src
 
-echo "OK: pruned Chromium 151 source + win sub-DEPS at $WORK/build/src"
+echo "OK: pruned Chromium 158 source + win sub-DEPS at $WORK/build/src"
 echo "next -> scripts/01-apply-patches.sh   (patch series: ungoogled base + windows overlay + clearcote fingerprint; see patches/ and docs/BUILDING.md)"

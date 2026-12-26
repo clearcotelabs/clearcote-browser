@@ -102,7 +102,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
      }
    }
    if (const base::ListValue* voices = d.FindList("speech")) {
-@@ -454,6 +474,18 @@
+@@ -444,6 +464,18 @@
  
  }  // namespace
  
@@ -121,7 +121,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  uint64_t PersonaSeedFromString(const std::string& raw) {
    uint64_t parsed = 0;
    if (base::StringToUint64(raw, &parsed)) {
-@@ -832,8 +864,8 @@
+@@ -822,8 +854,8 @@
          flag_dpr > 0) {
        return flag_dpr;
      }
@@ -134,7 +134,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
          return persona_dpr;
 --- a/components/ungoogled/persona_profile.h
 +++ b/components/ungoogled/persona_profile.h
-@@ -257,6 +257,35 @@
+@@ -249,6 +249,35 @@
  // persona validator sweep derive the SAME seed from the same text.
  COMPONENT_EXPORT(UNGOOGLED) uint64_t PersonaSeedFromString(const std::string& raw);
  
@@ -172,7 +172,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  // the per-site seed parse so browser + renderers agree) and derives the
 --- a/content/browser/speech/speech_synthesis_impl.cc
 +++ b/content/browser/speech/speech_synthesis_impl.cc
-@@ -126,8 +126,7 @@
+@@ -129,8 +129,7 @@
    // Chrome's asynchronous `voiceschanged` path. Nothing here makes the first
    // synchronous getVoices() non-empty; that ordering is the tell, independent
    // of the voice values.
@@ -195,7 +195,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  
 --- a/third_party/blink/common/user_agent/user_agent_metadata.cc
 +++ b/third_party/blink/common/user_agent/user_agent_metadata.cc
-@@ -329,12 +329,14 @@
+@@ -334,12 +334,14 @@
      }
    }
  
@@ -328,7 +328,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    // clearcote-input-class-coherence: media_values.cc serves the desktop default (fine pointer /
 --- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
 +++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
-@@ -117,7 +117,7 @@
+@@ -132,7 +132,7 @@
  
      if (has_override) {
        hardware_concurrency = override_concurrency;
@@ -339,7 +339,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
      cached_hardware_concurrency_ = hardware_concurrency;
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -1689,7 +1689,7 @@
+@@ -1722,7 +1722,7 @@
  bool PersonaWindowActive() {
    static const bool kPersonaActive = [] {
      const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
@@ -375,7 +375,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  }  // namespace blink
 --- a/third_party/blink/renderer/core/frame/screen.cc
 +++ b/third_party/blink/renderer/core/frame/screen.cc
-@@ -57,7 +57,7 @@
+@@ -58,7 +58,7 @@
  bool PersonaScreenActive() {
    static const bool kPersonaActive = [] {
      const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
@@ -386,7 +386,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  }
 --- a/third_party/blink/renderer/core/timing/memory_info.cc
 +++ b/third_party/blink/renderer/core/timing/memory_info.cc
-@@ -56,7 +56,12 @@
+@@ -57,7 +57,12 @@
    // clearcote: report a realistic, non-round desktop heap limit from the persona
    // (the raw V8 value is host-RAM-derived and varies by machine; an exact power of
    // two is itself atypical). Overridable from an imported profile.
@@ -400,7 +400,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  }
  
  class HeapSizeCache {
-@@ -105,7 +110,10 @@
+@@ -107,7 +112,10 @@
      info_.used_js_heap_size = QuantizeMemorySize(info_.used_js_heap_size);
      info_.total_js_heap_size = QuantizeMemorySize(info_.total_js_heap_size);
      // clearcote: leave the persona heap limit verbatim -- it is already a realistic
@@ -437,7 +437,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    if (!context)
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-@@ -429,7 +429,9 @@
+@@ -462,7 +462,9 @@
    // the persona's Windows WASAPI sample rate so the Linux build host's audio
    // backend rate cannot leak. An explicitly requested rate is still honoured,
    // matching real Chrome behaviour.
@@ -448,7 +448,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    if (context_options->hasSampleRate()) {
      sample_rate = context_options->sampleRate();
    }
-@@ -1197,7 +1199,9 @@
+@@ -1342,7 +1344,9 @@
    // Coherence: real base_latency_ is derived from the host audio backend
    // (frames-per-buffer / rate) and would expose the Linux build host. Report
    // the persona's Windows WASAPI baseLatency instead.
@@ -459,7 +459,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  }
  
  double AudioContext::outputLatency() const {
-@@ -1210,7 +1214,10 @@
+@@ -1355,7 +1359,10 @@
    // quantizer real Chrome uses (8ms with no mic permission, 1ms when granted)
    // so the reported value always lands on the grid genuine Chrome can produce.
    double factor = GetOutputLatencyQuantizingFactor();
@@ -473,7 +473,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  AudioPlaybackStats* AudioContext::playbackStats() {
 --- a/third_party/blink/renderer/platform/fonts/font_cache.cc
 +++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
-@@ -620,7 +620,6 @@
+@@ -621,7 +621,6 @@
    }
  #endif
  
@@ -481,7 +481,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    // 字体指纹处理逻辑 - 不应用于最后手段字体
    // clearcote: an imported profile carries its donor machine's own font enumeration, and
    // that is the whole point of importing one -- so --fingerprint-profile engages this path
-@@ -631,8 +630,7 @@
+@@ -632,8 +631,7 @@
    // claiming 293 fonts: no-persona 115, seed-only 62, profile-only 115 (byte-identical to
    // host truth), profile+seed 104. A launch with NEITHER switch still takes the untouched
    // host path below, exactly as before.

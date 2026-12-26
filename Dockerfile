@@ -13,7 +13,7 @@
 #   docker run --rm -v "$PWD/out:/clearcote-build/dist" clearcote-build windows
 #
 #   # verify (see docs/VERIFY.md):
-#   sha256sum -c out/clearcote-151.0.7922.108-linux-x64.tar.xz.sha256
+#   sha256sum -c out/clearcote-158.0.8127.107-linux-x64.tar.xz.sha256
 #
 # For byte-for-byte reproducibility pin the base image to a digest (see docs/BUILDING.md).
 FROM ubuntu:22.04
@@ -25,7 +25,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Windows SDK headers; xz-utils = unpack the Linux .tar.xz.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git python3 python3-pip curl ca-certificates \
-      ninja-build zip unzip xz-utils ciopfs patch binutils \
+      ninja-build gperf zip unzip xz-utils ciopfs patch binutils \
       sudo lsb-release file pkg-config \
  && rm -rf /var/lib/apt/lists/*
 

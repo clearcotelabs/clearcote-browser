@@ -8,7 +8,7 @@ against a baseline that lacks the windows patch set.
 
 --- a/build/config/clang/BUILD.gn
 +++ b/build/config/clang/BUILD.gn
-@@ -243,7 +243,9 @@
+@@ -265,7 +265,9 @@
  
  # Adds a dependency on the Clang runtime library clang_rt.builtins.
  clang_lib("compiler_builtins") {
@@ -21,23 +21,26 @@ against a baseline that lacks the windows patch set.
      if (target_platform == "iphoneos") {
 --- a/build/toolchain/win/tool_wrapper.py
 +++ b/build/toolchain/win/tool_wrapper.py
-@@ -168,12 +168,10 @@
-     """Converts .rc files to .res files."""
-     env = self._GetEnv(arch)
-     args = list(args)
+@@ -185,12 +185,13 @@
+         """Converts .rc files to .res files."""
+         env = self._GetEnv(arch)
+         args = list(args)
 -
--    if sys.platform == 'win32':
--      rc_exe_exit_code = subprocess.call(args, shell=True, env=env)
--      return rc_exe_exit_code
--    else:
--      raise RuntimeError('Must run on Windows.')
-+    rcpy_args = args[:]
-+    rcpy_args[0:1] = [sys.executable, os.path.join(BASE_DIR, 'rc', 'rc.py')]
-+    rcpy_args.append('/showIncludes')
-+    return subprocess.call(rcpy_args, env=env)
+-        if sys.platform == 'win32':
+-            rc_exe_exit_code = subprocess.call(args, shell=True, env=env)
+-            return rc_exe_exit_code
+-        else:
+-            raise RuntimeError('Must run on Windows.')
++        rcpy_args = args[:]
++        rcpy_args[0:1] = [
++            sys.executable,
++            os.path.join(BASE_DIR, 'rc', 'rc.py')
++        ]
++        rcpy_args.append('/showIncludes')
++        return subprocess.call(rcpy_args, env=env)
  
-   def ExecActionWrapper(self, arch, rspfile, *dirname):
-     """Runs an action command line from a response file using the environment
+     def ExecActionWrapper(self, arch, rspfile, *dirname):
+         """Runs an action command line from a response file using the environment
 --- a/chrome/app/chrome_dll.rc
 +++ b/chrome/app/chrome_dll.rc
 @@ -37,7 +37,7 @@

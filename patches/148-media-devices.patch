@@ -7,11 +7,11 @@
 +#include "components/ungoogled/persona_profile.h"
  #include "media/audio/audio_device_description.h"
  #include "media/audio/audio_system.h"
- #include "media/base/media_switches.h"
-@@ -1509,10 +1510,34 @@
+ #include "media/base/device_enumeration_outcome.h"
+@@ -1525,10 +1526,34 @@
      const blink::WebMediaDeviceInfoArray& snapshot) {
-   DCHECK_CURRENTLY_ON(BrowserThread::IO);
-   DCHECK(blink::IsValidMediaDeviceType(type));
+   CHECK_CURRENTLY_ON(BrowserThread::IO, base::NotFatalUntil::M155);
+   CHECK(blink::IsValidMediaDeviceType(type), base::NotFatalUntil::M155);
 -  UpdateSnapshot(type, snapshot);
 +
 +  // clearcote: substitute a deterministic persona device roster for the real

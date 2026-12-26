@@ -1,7 +1,7 @@
 # Clearcote reference build configuration — Windows x64, cross-compiled on Linux.
 #
 # This is the effective build configuration used to produce the published pre-release
-# (v0.1.0-pre.25, Chromium 151; same flags and values as the build host's out/Default/args.gn; only ordering/comments
+# (v0.1.0-pre.27, Chromium 158; same flags and values as the build host's out/Default/args.gn; only ordering/comments
 # differ, which gn ignores; the build host also sets cc_wrapper="ccache", a compile cache that does
 # not change the output). Copy it verbatim into the build:
 #   cp config/args.gn <chromium-src>/out/Default/args.gn
@@ -53,7 +53,7 @@ blink_symbol_level = 0
 # tarball: scripts/04-configure-build.sh downloads the file chrome/build/win64.pgo.txt names into
 # chrome/build/pgo_profiles/ (see docs/BUILDING.md). The path below must match that name.
 chrome_pgo_phase = 2
-pgo_data_path = "//chrome/build/pgo_profiles/chrome-win64-7922-1785927076-0ef58e9624f4234b4e8014b635eadd1fce6212cf-fe1da440d678744723d81cc39d45fc5ba3ccfa2d.profdata"
+pgo_data_path = "//chrome/build/pgo_profiles/chrome-win64-8127-1796061534-0f2b04794188a01fb06b502d6a3c3e5c646bcbdb-8ea640dfefa3c2cf52ae542a156c8130fd1b8fa0.profdata"
 # The official default (true) runs MSVC's `undname` on the linker output, which does not exist in a
 # Linux cross-build: the build then dies at ~99 % on //chrome:resource_allowlist. Do not substitute
 # llvm-undname — its output differs.

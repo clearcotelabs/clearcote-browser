@@ -1,5 +1,12 @@
 # Upgrading clearcote: Chromium 149 → 150 — Canonical Plan
 
+> **Status (158):** the open build moves from 151 straight to Chromium 158 (`158.0.8127.107`,
+> `v0.1.0-pre.27`) with the same 62 patches; 47 are unchanged and 15 are adapted to renamed or moved
+> Chromium code. `901` is new and build-only. Lessons: gn 158 needs ninja 1.11+, and the source tarball
+> no longer carries several host tools, so stage 02 fetches them at the versions `DEPS` pins
+> (`scripts/fetch_build_tools.py`); the Windows target needs the new `multimedia-redirection` sub-DEP
+> (stage 00); Linux needs `rust_sysroot_absolute = ""`.
+
 > **Status (151):** the open build moves to Chromium 151 (`151.0.7922.108`, `v0.1.0-pre.25`). What
 > changes for users: the build is now **official** (`is_official_build=true`, ThinLTO + PGO, a
 > ~30 % smaller binary) and DCHECKs are compiled out, so the DCHECK-class crashes of the 150 build

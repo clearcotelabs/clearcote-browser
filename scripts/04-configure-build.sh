@@ -5,12 +5,14 @@
 #
 #   TARGET  windows | linux   (default: windows)
 #   WORK    working dir (default: ~/clearcote-build)
+#   GEN_ONLY 1 = stop after gn gen (configure without compiling)
 #   REPO    path to this repository (default: parent of this script)
 set -euo pipefail
 TARGET="${TARGET:-windows}"
 WORK="${WORK:-$HOME/clearcote-build}"
 SRC="$WORK/build/src"
 GN="$WORK/bin/gn"
+NINJA="$SRC/third_party/ninja/ninja"     # the version DEPS pins; distro ninja can be too old
 REPO="${REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$SRC"
 
@@ -64,12 +66,14 @@ if [ "$TARGET" = "windows" ]; then
   ensure_pgo_profile "$REPO/config/args.gn" win64.pgo.txt
   cp "$REPO/config/args.gn" out/Default/args.gn         # Windows x64, de-Googled, codecs on
   "$GN" gen out/Default
-  exec ninja -C out/Default chrome
+  [ "${GEN_ONLY:-0}" = "1" ] && exit 0
+  exec "$NINJA" -C out/Default chrome
 else
   # native Linux: no Windows toolchain env; build against the bundled sysroot (use_sysroot=true)
   ensure_pgo_profile "$REPO/config/args.linux.gn" linux.pgo.txt   # ships in the tarball; checked only
   cp "$REPO/config/args.linux.gn" out/Default/args.gn   # Linux x64, de-Googled, codecs on
   "$GN" gen out/Default
   # chrome (the browser) + chrome_sandbox (the setuid helper) + the crash handler
-  exec ninja -C out/Default chrome chrome_sandbox chrome_crashpad_handler
+  [ "${GEN_ONLY:-0}" = "1" ] && exit 0
+  exec "$NINJA" -C out/Default chrome chrome_sandbox chrome_crashpad_handler
 fi

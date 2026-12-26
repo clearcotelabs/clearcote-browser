@@ -1,6 +1,6 @@
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-@@ -36,6 +36,7 @@
+@@ -38,6 +38,7 @@
  #include "third_party/blink/renderer/core/html/media/html_media_element.h"
  #include "third_party/blink/renderer/core/inspector/console_message.h"
  #include "third_party/blink/renderer/core/page/page.h"
@@ -8,7 +8,7 @@
  #include "third_party/blink/renderer/core/probe/core_probes.h"
  #include "third_party/blink/renderer/core/timing/dom_window_performance.h"
  #include "third_party/blink/renderer/core/timing/window_performance.h"
-@@ -424,7 +425,11 @@
+@@ -457,7 +458,11 @@
        WebAudioLatencyHint::AudioContextLatencyCategory::kLastValue);
  
    // This value can be `nullopt` when there's no user-provided options.
@@ -21,9 +21,9 @@
    if (context_options->hasSampleRate()) {
      sample_rate = context_options->sampleRate();
    }
-@@ -1150,17 +1155,23 @@
+@@ -1334,17 +1339,23 @@
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
-   DCHECK(destination());
+   DCHECK(destinationNode());
  
 -  return base_latency_;
 +  // Coherence: real base_latency_ is derived from the host audio backend
@@ -34,7 +34,7 @@
  
  double AudioContext::outputLatency() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
-   DCHECK(destination());
+   DCHECK(destinationNode());
  
 -  DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
 -
@@ -51,19 +51,20 @@
  AudioPlaybackStats* AudioContext::playbackStats() {
 --- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-@@ -25,9 +25,11 @@
+@@ -27,10 +27,12 @@
  
- #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
+ #include <optional>
  
 +#include "base/command_line.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
+ #include "base/numerics/safe_conversions.h"
  #include "media/base/audio_glitch_info.h"
 +#include "components/ungoogled/ungoogled_switches.h"
  #include "third_party/blink/public/platform/platform.h"
  #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
  #include "third_party/blink/renderer/bindings/modules/v8/v8_offline_audio_context_options.h"
-@@ -173,6 +175,44 @@
+@@ -185,6 +187,44 @@
                                     render_quantum_frames, exception_state);
  }
  
@@ -105,10 +106,10 @@
 +    return 0.0f;
 +}
 +
- OfflineAudioContext::OfflineAudioContext(LocalDOMWindow* window,
-                                          unsigned number_of_channels,
-                                          uint32_t number_of_frames,
-@@ -182,9 +222,13 @@
+ OfflineAudioContext::OfflineAudioContext(
+     LocalDOMWindow* window,
+     unsigned number_of_channels,
+@@ -195,7 +235,11 @@
      : BaseAudioContext(window,
                         ContextType::kOfflineContext,
                         render_quantum_frames),
@@ -118,7 +119,5 @@
 +  // rate (e.g. 44099.99 instead of 44100) is itself a detectable tell; the
 +  // rendered samples are left exactly as stock Blink produces them.
    destination_node_ = OfflineAudioDestinationNode::Create(
--      this, number_of_channels, number_of_frames, sample_rate);
-+      this, number_of_channels, total_render_frames_, sample_rate);
+       this, number_of_channels, sample_rate);
    Initialize();
- }

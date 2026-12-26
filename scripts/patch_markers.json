@@ -417,6 +417,16 @@
         "expect": "The binary starts and prints nonempty DOM/version output and exits 0 — proving resources compiled through rc.py, clang_rt.builtins linked, and CLSID_CUIAutomationClientInfoSource resolved. Without this patch the Windows cross-build fails to link (undefined CLSID / rc.exe 'Must run on Windows' error), so no chrome.exe is produced and there is nothing to release — i.e. this patch cannot be silently lost while still yielding a runnable Windows build."
       }
     },
+    "901-windows-sdk-26100-build.patch": {
+      "surface": "Windows build fix: target level NTDDI_WIN11_GE and no WinRT haptics backend, so the tree compiles with Windows SDK 10.0.26100. Nothing page-visible.",
+      "windows_only": false,
+      "markers": [],
+      "runtime": {
+        "surface": "none (build-time only)",
+        "probe": "Build the Windows target with SDK 10.0.26100.",
+        "expect": "base/win/windows_version.cc compiles. Without this patch it stops with '#error Windows 10.0.28000.0 SDK or higher required'."
+      }
+    },
     "905-rc-invoked-guard.patch": {
       "markers": [],
       "runtime": {
@@ -438,13 +448,13 @@
       }
     },
     "960-r13-fixes.patch": {
-      "surface": "Removes the fakeShadowRoot attribute from Element.prototype (the C++ accessor stays) and moves the persona's Chrome version pool, default full version and Edge UA version to the 151 line.",
+      "surface": "Removes the fakeShadowRoot attribute from Element.prototype (the C++ accessor stays) and moves the persona's Chrome version pool, default full version and Edge UA version to the 158 line.",
       "windows_only": false,
       "markers": [],
       "runtime": {
         "surface": "Element.prototype / navigator.userAgentData",
         "probe": "With --fingerprint=seed: ['fakeShadowRoot' in Element.prototype, navigator.userAgentData.brands.find(b => b.brand === 'Google Chrome')?.version]",
-        "expect": "[false, '151'] (was true / '150' on the 150 build)."
+        "expect": "[false, '158'] (was true / '150' on the 150 build)."
       }
     },
     "961-client-hint-dpr-coherence.patch": {

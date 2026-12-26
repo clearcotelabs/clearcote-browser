@@ -8,9 +8,9 @@ Clearcote is meant to be rebuilt by anyone with a capable Linux box. This guide 
 
 | Component | Pin |
 |---|---|
-| Chromium | `151.0.7922.108` (see [`UPSTREAM_REVISION`](../UPSTREAM_REVISION)) |
-| ungoogled-chromium | tag `151.0.7922.108-1` (commit `ecbcc4c1413c961e37d4224f787fecb8534b1505`) |
-| ungoogled-chromium-windows | tag `151.0.7922.108-1.1` (commit `0314145a88835602a48d656fd9836e5f5644721c`) |
+| Chromium | `158.0.8127.107` (see [`UPSTREAM_REVISION`](../UPSTREAM_REVISION)) |
+| ungoogled-chromium | tag `158.0.8127.107-1` (commit `643d2e496b5d3ba60edac287e2fd9a04c8d08dbf`) |
+| ungoogled-chromium-windows | tag `158.0.8127.107-1.1` (commit `1beacf7de96951ea34d370a499b95a21ac31292e`) |
 | Toolchain | Chromium in-tree clang/lld (clang-cl + lld-link for the Windows target) |
 | Build type | **official** (`is_official_build=true`: ThinLTO + PGO, DCHECKs compiled out) since Chromium 151 |
 | PGO profiles | Chromium's own for this revision: `chrome/build/win64.pgo.txt` / `linux.pgo.txt` name the file (the Linux one ships in the tarball; the Windows one is downloaded by stage 04) |
@@ -19,7 +19,7 @@ Clearcote is meant to be rebuilt by anyone with a capable Linux box. This guide 
 ## Prerequisites
 
 - 64-bit Linux host. **~32 GB RAM** (the official ThinLTO link of the Windows target peaks at ~31 GB; a large swap file helps), **~120 GB free disk**, a many-core CPU, and **a long time**: since 151 the build is official, and the Windows cross ThinLTO build takes ~12 h on 8 cores.
-- `git`, `python3`, `curl`, `ninja`, `zip`, and **`ciopfs`** (case-insensitive FUSE, for the MSVC headers). The rest of Chromium's system build packages are installed by `scripts/02` via `build/install-build-deps.py` (Debian/Ubuntu; run as root or with sudo — other distros: install the equivalents).
+- `git`, `python3`, `curl`, `gperf`, `zip`, and **`ciopfs`** (case-insensitive FUSE, for the MSVC headers). The rest of Chromium's system build packages are installed by `scripts/02` via `build/install-build-deps.py` (Debian/Ubuntu; run as root or with sudo — other distros: install the equivalents).
 - No system MSVC and no Windows machine — the toolchain is assembled from Microsoft's redistributable SDK packages via `xwin` (you accept Microsoft's license when xwin downloads them; Clearcote ships none of them).
 
 ## The container path (recommended — same environment for everyone)
@@ -35,7 +35,7 @@ docker run --rm -v "$PWD/out:/clearcote-build/dist" clearcote-build linux     # 
 docker run --rm -v "$PWD/out:/clearcote-build/dist" clearcote-build windows   # -> chrome.exe zip
 
 # verify against the release (see docs/VERIFY.md):
-sha256sum -c out/clearcote-151.0.7922.108-linux-x64.tar.xz.sha256
+sha256sum -c out/clearcote-158.0.8127.107-linux-x64.tar.xz.sha256
 gpg --verify out/SHA256SUMS.txt.asc out/SHA256SUMS.txt   # against the release's SHA256SUMS.txt.asc
 ```
 
@@ -51,16 +51,16 @@ WORK=~/clearcote-build ./build.sh linux       # or: ./build.sh windows   (defaul
 
 | Stage | Script | What it does |
 |---|---|---|
-| 00 | `scripts/00-fetch-source.sh` | clone the pinned ungoogled tooling, retrieve + unpack Chromium 151, prune binaries |
+| 00 | `scripts/00-fetch-source.sh` | clone the pinned ungoogled tooling, retrieve + unpack Chromium 158, prune binaries |
 | 01 | `scripts/01-apply-patches.sh` | apply the patch series (ungoogled base + windows overlay + Clearcote set) — the **same tree for both targets**: since 150 one patched tree builds the Windows and the Linux binary |
-| 02 | `scripts/02-host-toolchain.sh` | fetch clang/rust/sysroot/node; build `gn` from in-tree source (both targets) |
+| 02 | `scripts/02-host-toolchain.sh` | fetch clang/rust/sysroot/node, then `gn`, `ninja` and the other host tools `DEPS` pins (`scripts/fetch_build_tools.py`; both targets) |
 | 03 | `scripts/03-windows-sdk.sh` | **Windows only** — xwin → assemble the `package_from_installed`-style Windows SDK/CRT sysroot |
 | 04 | `scripts/04-configure-build.sh` | fetch the Windows PGO profile (Windows only), copy `config/args.gn` (Win) or `config/args.linux.gn` (Linux), `gn gen`, `ninja` (Linux also builds `chrome_sandbox` + `chrome_crashpad_handler`) |
 | 05 | `scripts/05-package.sh` | Windows → zip + VC++ DLLs; Linux → deterministic `tar.xz` (+ `chrome-sandbox`). Emits `.sha256` + `SHA256SUMS.txt` → `$WORK/dist` |
 
 ## 1. Source
 
-`scripts/00-fetch-source.sh` checks out the pinned `ungoogled-chromium` and `ungoogled-chromium-windows` tags, then uses ungoogled's `downloads.py` to retrieve and unpack the exact Chromium 151 tarball (~1.5 GB download → ~10 GB unpacked) and prunes non-source binaries.
+`scripts/00-fetch-source.sh` checks out the pinned `ungoogled-chromium` and `ungoogled-chromium-windows` tags, then uses ungoogled's `downloads.py` to retrieve and unpack the exact Chromium 158 tarball (~1.5 GB download → ~10 GB unpacked) and prunes non-source binaries.
 
 ## 2. Patches
 
@@ -76,7 +76,7 @@ The identity/privacy behavior is defined **entirely by the patch set** — read 
 
 ## 3. Host toolchain
 
-`scripts/02-host-toolchain.sh` installs the system build deps (`install-build-deps.py`), reverts ungoogled domain substitution if it was applied (it breaks the toolchain download URLs), then fetches Chromium's clang/lld (the same compiler cross-targets Windows), Rust, the amd64 sysroot, and the host `node`. It then builds `gn` from the in-tree source — depot_tools' prebuilt `gn` won't bootstrap its Python as root, so we bootstrap with the tree clang, locate the produced binary, and copy it to `$WORK/bin/gn`.
+`scripts/02-host-toolchain.sh` installs the system build deps (`install-build-deps.py`), reverts ungoogled domain substitution if it was applied (it breaks the toolchain download URLs), then fetches Chromium's clang/lld (the same compiler cross-targets Windows), Rust, the amd64 sysroot, and the host `node`. It then runs `scripts/fetch_build_tools.py`, which downloads the prebuilt tools a gclient checkout would have: `gn`, `ninja`, libclang, clang-format, TypeScript, esbuild, Go, the chromium-bidi node modules, and for Windows the resource compiler and MIDL type libraries. Versions and hashes are read from the source tree itself.
 
 ## 4. Windows SDK toolchain (on Linux)
 
@@ -113,8 +113,8 @@ curl -fL -o chrome/build/pgo_profiles/$(cat chrome/build/win64.pgo.txt) \
 These bit us; the scripts handle them, but know they exist:
 
 - **Domain substitution vs the toolchain fetch** — rewrites `commondatastorage.googleapis.com` in `tools/clang/scripts/update.py`; revert (or defer) it before fetching clang/rust. (handled: stage 02 runs before any domain-sub.)
-- **depot_tools `gn` won't bootstrap Python as root** — stage 02 builds `gn` from `tools/gn/bootstrap/bootstrap.py` with the tree clang on `PATH` (no `-o`, to avoid the clobber where the `gn` binary overwrites the target dir), then locates and copies the produced binary to `$WORK/bin/gn`.
-- **Windows-only `checkout_win` sub-DEPS** — `downloads.py` unpacks only the base tarball, so `third_party/microsoft_webauthn/src` and `third_party/microsoft_dxheaders/src` are missing and the link fails. Stage 00 clones them at their pinned DEPS revisions.
+- **Distro `ninja` can be too old** — gn 158 writes ninja files that need ninja 1.11 or newer; stage 04 uses the version `DEPS` pins, from `third_party/ninja`.
+- **Windows-only `checkout_win` sub-DEPS** — `downloads.py` unpacks only the base tarball, so `third_party/microsoft_webauthn/src`, `third_party/microsoft_dxheaders/src` and `third_party/microsoft_multimedia_redirection/src` are missing and the link fails. Stage 00 clones them at their pinned DEPS revisions.
 - **MSVC header casing** — the SDK headers `#include` each other with inconsistent casing; stage 03 serves the SDK `Include` tree through a **`ciopfs`** case-insensitive mount so they resolve (the Lib tree doesn't need it).
 - **Domain substitution vs the toolchain fetch** — it rewrites Google download URLs; stage 02 reverts it (if applied) before fetching clang/rust.
 - **Open-file limit** — the link step needs a high limit; `ulimit -n 1048576` (handled in stage 04).

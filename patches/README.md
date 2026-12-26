@@ -61,9 +61,10 @@ crash the renderer.
 | `210-tls-network-persona` | Coherence-first TLS network persona: `--fingerprint-tls-profile=chrome-<major>` (read in the **network service** via `net/ssl/network_persona.{h,cc}`, applied in `ssl_client_socket_impl.cc`) swaps only the *version-variant* ClientHello fields to match the persona's claimed Chromium major — the post-quantum key-share group (X25519MLKEM768 ≥131 / X25519Kyber768 124–130 / none <124) and the ALPS codepoint — while leaving the cipher list, version bounds, signature algorithms, and per-connection extension permutation exactly as real Chrome. Chromium-core only (brand lives in headers, not the ClientHello). The switch is registered in `000` and reaches the network-service process via `utility_process_host.cc`'s `kSwitchNames[]`. |
 | `220-no-farble-switch` | `--cc-no-farble`: keeps the whole persona (UA, screen, GPU, TLS, metadata) but turns the per-site canvas/WebGL/audio/DOM noise off, via one extra condition on every farbling entry point. Without the switch nothing changes. |
 | `900-windows-build-fixes` | Cross-build mechanics for the Windows target: the `rc.py` resource-compiler wrapper, the `.rc` branding conditionals, a missing UIA `CLSID`, and the `compiler_builtins` fix. Not fingerprint behavior — needed to link the Windows binary on Linux. |
+| `901-windows-sdk-26100-build` | Build fix only: Chromium 158 targets Windows SDK 10.0.28000, the cross toolchain has 10.0.26100. Lowers the target level and leaves out the WinRT haptics backend (WebHaptics is experimental and off by default). |
 | `905-rc-invoked-guard` | Windows cross-build: guards the Linux-only `IDC_*` command IDs in `chrome/app/chrome_command_ids.h` under `#if !defined(RC_INVOKED)` so the resource compiler can preprocess the header. Written against the Windows overlay, which is why the overlay is applied for the Linux target too. |
 | `955-webgl-persona-parity` | The advertised WebGL extension set equals what `getExtension()` returns, in both directions (`WEBGL_debug_renderer_info` always available); `MAX_ELEMENT_INDEX` comes from the persona instead of the local renderer (which differs on GPU-less hosts); default uniform-block counts match desktop GPUs. |
-| `960-r13-fixes` | `Element.prototype` no longer carries the non-standard `fakeShadowRoot` attribute (the C++ accessor from `050` stays, unexposed), and the persona's Chrome version pool, default full version and Edge UA version move to real 151 stable builds. |
+| `960-r13-fixes` | `Element.prototype` no longer carries the non-standard `fakeShadowRoot` attribute (the C++ accessor from `050` stays, unexposed), and the persona's Chrome version pool, default full version and Edge UA version move to real 158 stable builds. |
 | `961-client-hint-dpr-coherence` | The `Sec-CH-DPR` client hint (browser navigation hint and renderer fetch hint) follows the persona device pixel ratio, so it agrees with `window.devicePixelRatio`. |
 | `962-persona-dpr-and-pointer-coherence` | The persona DPR also reaches the `resolution` media query, `srcset` and CSS `image-set()` selection, and pointer-event screen coordinates use the persona screen origin. |
 | `963-socks5-auth` | Authenticated SOCKS5 (RFC 1929): `--socks5-credentials=user:pass`, forwarded to the network service where the handshake runs. Without credentials the handshake is unchanged. Completed by `984`. |
@@ -96,7 +97,7 @@ crash the renderer.
 ## Re-generating / verifying
 
 The set is produced by diffing the build tree against a freshly reconstructed
-`pristine 151 → prune → ungoogled base → windows overlay` baseline, so it captures exactly the
+`pristine 158 → prune → ungoogled base → windows overlay` baseline, so it captures exactly the
 Clearcote delta and nothing else. Every patch re-applies to that baseline with zero rejects.
 After editing a patch, rebuild **incrementally** (`ninja -C out/Default chrome`) — never a clean
 rebuild — so only the touched translation units recompile.
