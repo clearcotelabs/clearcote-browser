@@ -8,7 +8,7 @@ The verified Clearcote binary is **auto-downloaded and SHA-256 checked** on firs
 you don't manage zips or paths. Or run the same code on a hosted Clearcote browser with
 `launch({ cloud: true })`: see [Local or cloud](#local-or-cloud).
 
-> **What's new** — without a licence key the SDK now downloads the open build **Chromium 151** ([v0.1.0-pre.25](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.25), `151.0.7922.108`), SDK `clearcote` **0.64.0**. `version: "150"` and `"149"` still resolve.
+> **What's new** — without a licence key the SDK now downloads the open build **Chromium 158** ([v0.1.0-pre.27](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27), `158.0.8127.107`) on Windows x64 and Linux x64, SDK `clearcote` **0.81.0**. `version: "151"`, `"150"` and `"149"` still resolve.
 
 > **Platform:** Clearcote ships **Windows x64** and **Linux x64** binaries, plus a **macOS arm64** (Apple
 > Silicon) PRO build; `launch()` runs on all of them and the SDK auto-downloads the right one for your OS. On a

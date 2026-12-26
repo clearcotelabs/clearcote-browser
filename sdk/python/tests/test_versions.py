@@ -136,3 +136,33 @@ def test_linux_arm64_never_gets_an_x64_build(monkeypatch):
 def test_linux_arm64_pro_lookup_is_unchanged(monkeypatch):
     _linux_arm64(monkeypatch)
     assert dl.resolve_version("150", has_license=True) == ("pro", "150.0.7871.115")
+
+
+# ── a major with both a PRO build and this SDK's pinned open build (158) ──
+def _pinned_major_pro_only_catalog():
+    from clearcote.release import PLATFORMS
+    major = int(PLATFORMS["linux"]["version"].split(".")[0])
+    pro = {"major": major, "version": f"{major}.0.1.1", "tier": "pro", "tag": "pro-x", "platforms": {"linux": {}}}
+    old = {"major": 149, "version": "149.0.7827.114", "tier": "free", "tag": "v0.1.0-pre.22",
+           "platforms": {"linux": {"asset": "a", "url": "https://x/a", "sha256": "0" * 64}}}
+    return major, {"schema": 1, "builds": [old, pro]}
+
+
+def test_keyless_major_resolves_to_the_pinned_open_build(monkeypatch):
+    from clearcote.release import PLATFORMS
+    monkeypatch.setattr(dl, "_plat_key", lambda: "linux")
+    monkeypatch.setattr(dl, "open_platform_key", lambda: "linux")
+    major, cat = _pinned_major_pro_only_catalog()
+    pin = PLATFORMS["linux"]
+    for sel in (str(major), pin["version"], "latest"):
+        kind, rel = dl.resolve_version(sel, has_license=False, catalog=cat)
+        assert (kind, rel["tag"], rel["url"], rel["sha256"], rel["exe_sha256"]) == (
+            "free", pin["tag"], pin["url"], pin["sha256"], pin["exe_sha256"]), sel
+
+
+def test_a_licensed_major_stays_the_pro_build(monkeypatch):
+    monkeypatch.setattr(dl, "_plat_key", lambda: "linux")
+    monkeypatch.setattr(dl, "open_platform_key", lambda: "linux")
+    major, cat = _pinned_major_pro_only_catalog()
+    for sel in (str(major), "latest"):
+        assert dl.resolve_version(sel, has_license=True, catalog=cat) == ("pro", f"{major}.0.1.1")

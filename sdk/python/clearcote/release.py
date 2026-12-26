@@ -12,34 +12,34 @@ import sys
 # signed asset + its SHA-256 (the trust anchor) + the inner-binary hash (defence in depth) + how to
 # unpack it. Windows and Linux ship from their own release tags.
 _WINDOWS = {
-    "tag": "v0.1.0-pre.25",
-    "version": "151.0.7922.108",
-    "asset": "clearcote-151.0.7922.108-windows-x64.zip",
+    "tag": "v0.1.0-pre.27",
+    "version": "158.0.8127.107",
+    "asset": "clearcote-158.0.8127.107-windows-x64.zip",
     "url": (
         "https://github.com/clearcotelabs/clearcote-browser/releases/download/"
-        "v0.1.0-pre.25/clearcote-151.0.7922.108-windows-x64.zip"
+        "v0.1.0-pre.27/clearcote-158.0.8127.107-windows-x64.zip"
     ),
     # SHA-256 of the archive — verified after download; a mismatch is a hard failure.
-    "sha256": "a3e3455c4c2da6187c9224563d99651a0cfd1a2bac5f70c2f9a19366c4c541cd",
+    "sha256": "29f76d1b510ab728084f69bff1e0679b3e5ca57a86c4c245c3fc34d7f10d206e",
     # SHA-256 of the inner browser binary — verified after extraction (defence in depth).
-    "exe_sha256": "e9c88e826534200e62b6544144ff3801c63065edb8940ff45e533918322e8dc0",
-    "size": 204317302,
+    "exe_sha256": "71f3b59840c7bcd7a200d353c7cb2becc78a23842b708d765c7b0aab44fb2e5b",
+    "size": 218540814,
     "os": "win32",
     "archive": "zip",
     "binary": "chrome.exe",
     "asset_glob": "windows-x64",
 }
 _LINUX = {
-    "tag": "v0.1.0-pre.25",
-    "version": "151.0.7922.108",
-    "asset": "clearcote-151.0.7922.108-linux-x64.tar.xz",
+    "tag": "v0.1.0-pre.27",
+    "version": "158.0.8127.107",
+    "asset": "clearcote-158.0.8127.107-linux-x64.tar.xz",
     "url": (
         "https://github.com/clearcotelabs/clearcote-browser/releases/download/"
-        "v0.1.0-pre.25/clearcote-151.0.7922.108-linux-x64.tar.xz"
+        "v0.1.0-pre.27/clearcote-158.0.8127.107-linux-x64.tar.xz"
     ),
-    "sha256": "6c06f95783410d09799828b93f7bb26ac8174354b87f580827c8bcf1f2226b7e",
-    "exe_sha256": "6261bae468ced0b7b1fe0f71d73344cb6feca2d9abf4a1da285ba4f572c546cc",
-    "size": 122845968,
+    "sha256": "bc9422798295d663460ad16b51fa8174f4515ef0ac495f12dc2b7e8df378f8f6",
+    "exe_sha256": "08acfdef9be586c648fad6b031e8422e2bf675fda6137ec7fd861cc38ea49531",
+    "size": 133314664,
     "os": "linux",
     "archive": "tar.xz",
     "binary": "chrome",
@@ -47,9 +47,9 @@ _LINUX = {
 }
 
 # Linux arm64 (aarch64) pins its own tag: the open 151 arm64 build was published in v0.1.0-pre.26, next to
-# the same (byte-identical) Windows and Linux x64 files as pre.25. Windows and Linux x64 stay on pre.25 so an
-# SDK upgrade does not download an unchanged build again, and so a cache shared by an x64 and an arm64 host
-# (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the x64
+# the same (byte-identical) Windows and Linux x64 files as pre.25. There is no open 158 arm64 build, so this
+# host stays on 151 while Windows and Linux x64 run 158. A cache shared by an x64 and an arm64 host (a Docker
+# volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the x64
 # layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
 # SHA256SUMS.txt lists it as "linux-arm64-chrome" (sums_binary): a bare second "chrome" line would be
 # ambiguous, and older SDKs match that line by file name, so the label holds no "/" either.
@@ -71,9 +71,9 @@ _LINUX_ARM64 = {
     "asset_glob": "linux-arm64",
 }
 
-# macOS (Apple Silicon) pins its own tag: the open 151 release (pre.25) has no macOS asset, so a Mac
-# without a licence key runs the 150 macOS build from v0.1.0-pre.24, one major behind Windows and
-# Linux. It is a Chromium.app bundle, unsigned and not notarized (download.py unpacks it with ditto
+# macOS (Apple Silicon) pins its own tag: the open 158 release (pre.27) has no macOS asset, so a Mac
+# without a licence key runs the 150 macOS build from v0.1.0-pre.24, behind Windows and Linux.
+# It is a Chromium.app bundle, unsigned and not notarized (download.py unpacks it with ditto
 # and clears the quarantine flag). exe_sha256 is the bundle's launcher, Contents/MacOS/Chromium; the
 # release's SHA256SUMS.txt lists the framework ("Chromium Framework") instead.
 _MACOS = {
@@ -254,6 +254,31 @@ CATALOG_FALLBACK = {
             "major": 151, "version": "151.0.7922.108", "tier": "free", "tag": "v0.1.0-pre.25",
             "platforms": {
                 "windows": {
+                    "asset": "clearcote-151.0.7922.108-windows-x64.zip",
+                    "url": "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-windows-x64.zip",
+                    "sha256": "a3e3455c4c2da6187c9224563d99651a0cfd1a2bac5f70c2f9a19366c4c541cd",
+                    "exe_sha256": "e9c88e826534200e62b6544144ff3801c63065edb8940ff45e533918322e8dc0", "size": 204317302,
+                    "archive": "zip", "binary": "chrome.exe",
+                },
+                "linux": {
+                    "asset": "clearcote-151.0.7922.108-linux-x64.tar.xz",
+                    "url": "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-linux-x64.tar.xz",
+                    "sha256": "6c06f95783410d09799828b93f7bb26ac8174354b87f580827c8bcf1f2226b7e",
+                    "exe_sha256": "6261bae468ced0b7b1fe0f71d73344cb6feca2d9abf4a1da285ba4f572c546cc", "size": 122845968,
+                    "archive": "tar.xz", "binary": "chrome",
+                },
+                "linux-arm64": {
+                    "tag": _LINUX_ARM64["tag"],
+                    "asset": _LINUX_ARM64["asset"], "url": _LINUX_ARM64["url"], "sha256": _LINUX_ARM64["sha256"],
+                    "exe_sha256": _LINUX_ARM64["exe_sha256"], "size": _LINUX_ARM64["size"],
+                    "archive": "tar.xz", "binary": "chrome",
+                },
+            },
+        },
+        {
+            "major": 158, "version": "158.0.8127.107", "tier": "free", "tag": "v0.1.0-pre.27",
+            "platforms": {
+                "windows": {
                     "asset": _WINDOWS["asset"], "url": _WINDOWS["url"], "sha256": _WINDOWS["sha256"],
                     "exe_sha256": _WINDOWS["exe_sha256"], "size": _WINDOWS["size"],
                     "archive": "zip", "binary": "chrome.exe",
@@ -261,12 +286,6 @@ CATALOG_FALLBACK = {
                 "linux": {
                     "asset": _LINUX["asset"], "url": _LINUX["url"], "sha256": _LINUX["sha256"],
                     "exe_sha256": _LINUX["exe_sha256"], "size": _LINUX["size"],
-                    "archive": "tar.xz", "binary": "chrome",
-                },
-                "linux-arm64": {
-                    "tag": _LINUX_ARM64["tag"],
-                    "asset": _LINUX_ARM64["asset"], "url": _LINUX_ARM64["url"], "sha256": _LINUX_ARM64["sha256"],
-                    "exe_sha256": _LINUX_ARM64["exe_sha256"], "size": _LINUX_ARM64["size"],
                     "archive": "tar.xz", "binary": "chrome",
                 },
             },

@@ -337,7 +337,7 @@ engine keeps the password in the entrypoint's relay instead, off the command lin
 ## Notes
 
 - Each image tag is built from one SDK release: `sdk-<version>` (e.g. `sdk-0.46.0`), `<browser>` (the
-  open binary it bakes in, e.g. `0.1.0-pre.25`) and `latest`. Rebuild + verify this image yourself:
+  open binary it bakes in, e.g. `0.1.0-pre.27`) and `latest`. Rebuild + verify this image yourself:
   `docker build -t clearcote .` — every layer is auditable.
 - `--disable-dev-shm-usage` is set; the SDKs still pass `--shm-size=1g`, and the examples here do the same.
 - The image carries the label `com.clearcotelabs.serve-protocol` (2: it takes `CC_SECRETS_FILE` and

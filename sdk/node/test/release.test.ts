@@ -52,7 +52,8 @@ describe("per-platform pins (static shape — the live drift check runs in CI)",
     expect(a.sumsBinary).toBe("linux-arm64-chrome");
     // never shares a <cache>/<tag> folder with the x64 build
     expect(a.tag).not.toBe(PLATFORMS.linux.tag);
-    expect(a.version).toBe(PLATFORMS.linux.version);
+    // there is no open 158 arm64 build: this host keeps the open 151, whatever x64 runs
+    expect(a.version).toMatch(/^151\./);
   });
 
   it("keeps the x64 and arm64 inner-binary hashes apart in one SHA256SUMS.txt", () => {
