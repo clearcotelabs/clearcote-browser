@@ -21,7 +21,7 @@ public class HumanizeWheelTests
         {
             if (method?.Name != "SendAsync") return Task.CompletedTask;
             var name = (string)args![0]!;
-            var expr = (args.Length > 1 ? args[1] as Dictionary<string, object> : null)?.GetValueOrDefault("expression");
+            var expr = (args.Length > 1 ? args[1] as Dictionary<string, object> : null)?.GetValueOrDefault("expression") is string stamped ? WorldStamp.Unstamped(stamped) : null;
             string json;
             if (name == "Page.getFrameTree") json = "{\"frameTree\":{\"frame\":{\"id\":\"MAIN\"}}}";
             else if (name == "Page.createIsolatedWorld") json = "{\"executionContextId\":5}";

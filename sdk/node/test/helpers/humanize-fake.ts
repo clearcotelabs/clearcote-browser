@@ -281,6 +281,9 @@ export function makeFake(opts: FakeOpts = {}) {
 
   const cdp = {
     send: async (method: string, params: any = {}): Promise<any> => {
+      // scripts arrive behind the isolated world's ownership check (WorldStamp): read them as written
+      if (typeof params?.expression === "string") params = { ...params, expression: ISO.unstamped(params.expression) };
+      if (typeof params?.functionDeclaration === "string") params = { ...params, functionDeclaration: ISO.unstamped(params.functionDeclaration) };
       switch (method) {
         case "Page.getFrameTree": return { frameTree: { frame: { id: "MAIN" } } };
         case "Page.createIsolatedWorld": return { executionContextId: 1 };

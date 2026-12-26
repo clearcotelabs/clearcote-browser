@@ -16,6 +16,7 @@ import { classifyField, formattedEqual, planSelect, type OptionInfo } from "./fo
 import {
   ISO_DESCRIBE, ISO_FORM_CONTROL, ISO_HIT_IN_BOX, ISO_SCROLL_BY, ISO_VIEWPORT, nodeAtParams, resultValue, worldFor,
   type DescribedElement,
+  WorldStamp,
 } from "./isolated.js";
 import { clickPoint, type Box, type Persona, type Point } from "./motion.js";
 
@@ -75,18 +76,18 @@ function parentsOf(tree: any, out: Record<string, string | null> = {}, parent: s
 
 /** Isolated worlds for every frame of one page, on the page's CDP session, one per frameId. */
 export class FrameWorlds {
-  private ctx = new Map<string, number>();
+  private ctx = new Map<string, { id: number; stamp: WorldStamp }>();
   constructor(private readonly page: any) {}
   private get w() { return worldFor(this.page); }
   main(): Promise<string | undefined> { return this.w.mainFrameId(); }
   send<T = any>(m: string, p?: Record<string, unknown>): Promise<T | undefined> { return this.w.send<T>(m, p); }
 
-  private async context(fid: string): Promise<number | undefined> {
+  private async context(fid: string): Promise<{ id: number; stamp: WorldStamp } | undefined> {
     let c = this.ctx.get(fid);
     if (c === undefined) {
       const r = await this.send("Page.createIsolatedWorld", { frameId: fid });
-      c = r?.executionContextId;
-      if (c === undefined) return undefined;
+      if (r?.executionContextId === undefined) return undefined;
+      c = { id: r.executionContextId, stamp: new WorldStamp() }; // the stamp proves the id is still this world
       this.ctx.set(fid, c);
     }
     return c;
@@ -96,16 +97,19 @@ export class FrameWorlds {
     for (let i = 0; i < 2; i++) {
       const c = await this.context(fid);
       if (c === undefined) return undefined;
-      const obj = await this.send("DOM.resolveNode", { backendNodeId: nid, executionContextId: c });
+      const obj = await this.send("DOM.resolveNode", { backendNodeId: nid, executionContextId: c.id });
       if (!obj?.object) { this.ctx.delete(fid); continue; } // a stale world (the frame navigated)
       const oid = obj.object.objectId;
+      let result: any;
       try {
-        return resultValue<T>(await this.send("Runtime.callFunctionOn", {
-          objectId: oid, functionDeclaration: fn, arguments: [{ value: arg ?? null }], returnByValue: true,
-        }));
+        result = await this.send("Runtime.callFunctionOn", {
+          objectId: oid, functionDeclaration: c.stamp.function(fn), arguments: [{ value: arg ?? null }], returnByValue: true,
+        });
       } finally {
         await this.send("Runtime.releaseObject", { objectId: oid });
       }
+      if (!c.stamp.settle(result)) return resultValue<T>(result);
+      if (this.ctx.get(fid) === c) this.ctx.delete(fid); // the id named another context: once more
     }
     return undefined;
   }

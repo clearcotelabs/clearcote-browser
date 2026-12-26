@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { unstamped } from "../src/isolated.js";
 import * as sdk from "../src/index.js";
 import {
   CHALLENGE_STATE, CLEAR_READS, ChallengeWaiter, IsolatedEvaluateError, challengeTimeoutMs, isolatedEvaluate,
@@ -44,9 +45,11 @@ describe("isolatedEvaluate", () => {
     const fn = "(sel) => document.querySelector(sel).textContent";
     expect(await isolatedEvaluate(fakePage(cdp), fn, "h1")).toBe("Example");
     expect(cdp.calls.map(([m]) => m)).toEqual(["Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate"]);
-    expect(cdp.calls[2][1]).toEqual({
+    const sent = cdp.calls[2][1];
+    expect({ ...sent, expression: unstamped(sent.expression) }).toEqual({
       expression: `(${fn})(${JSON.stringify("h1")})`, contextId: 8, returnByValue: true, awaitPromise: true,
     });
+    expect(sent.expression).toMatch(/^\(\(sel\) => [\s\S]*\)\(\(globalThis\["__cc[0-9a-f]{16}"\]=1,"h1"\)\)$/);
   });
 
   it("takes a function as well as its source", () => {

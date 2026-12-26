@@ -13,7 +13,7 @@ internal sealed class FrameWorlds
 {
     private static readonly ConditionalWeakTable<IPage, FrameWorlds> All = new();
     private readonly IPage _page;
-    private readonly Dictionary<string, int> _ctx = new();
+    private readonly Dictionary<string, (int Id, WorldStamp Stamp)> _ctx = new();
 
     private FrameWorlds(IPage page) => _page = page;
 
@@ -35,14 +35,14 @@ internal sealed class FrameWorlds
             : null;
     }
 
-    private async Task<int?> ContextAsync(string fid)
+    private async Task<(int Id, WorldStamp Stamp)?> ContextAsync(string fid)
     {
         if (_ctx.TryGetValue(fid, out var c)) return c;
         var r = await SendAsync("Page.createIsolatedWorld", new Dictionary<string, object> { ["frameId"] = fid }).ConfigureAwait(false);
         if (r is not { ValueKind: JsonValueKind.Object } o || !o.TryGetProperty("executionContextId", out var e)
             || e.ValueKind != JsonValueKind.Number)
             return null;
-        _ctx[fid] = e.GetInt32();
+        _ctx[fid] = (e.GetInt32(), new WorldStamp());   // the stamp proves the id is still this world
         return _ctx[fid];
     }
 
@@ -62,7 +62,7 @@ internal sealed class FrameWorlds
     {
         for (int i = 0; i < 2; i++)
         {
-            if (await ContextAsync(fid).ConfigureAwait(false) is not int c) return null;
+            if (await ContextAsync(fid).ConfigureAwait(false) is not var (c, stamp)) return null;
             var obj = await SendAsync("DOM.resolveNode", new Dictionary<string, object>
             {
                 ["backendNodeId"] = nid, ["executionContextId"] = c,
@@ -74,19 +74,22 @@ internal sealed class FrameWorlds
                 _ctx.Remove(fid);   // a stale world (the frame navigated)
                 continue;
             }
+            JsonElement? r;
             try
             {
-                return Value(await SendAsync("Runtime.callFunctionOn", new Dictionary<string, object>
+                r = await SendAsync("Runtime.callFunctionOn", new Dictionary<string, object>
                 {
-                    ["objectId"] = oid, ["functionDeclaration"] = fn,
+                    ["objectId"] = oid, ["functionDeclaration"] = stamp.Function(fn),
                     ["arguments"] = new object[] { new Dictionary<string, object?> { ["value"] = arg } },
                     ["returnByValue"] = true,
-                }).ConfigureAwait(false));
+                }).ConfigureAwait(false);
             }
             finally
             {
                 await SendAsync("Runtime.releaseObject", new Dictionary<string, object> { ["objectId"] = oid }).ConfigureAwait(false);
             }
+            if (!stamp.Settle(r)) return Value(r);
+            _ctx.Remove(fid);   // the id named another context: once more
         }
         return null;
     }

@@ -9,6 +9,13 @@ An isolated world (CDP ``Page.createIsolatedWorld``, the mechanism extensions' c
 shares the DOM but has its own JavaScript globals and prototypes, so the page cannot observe what
 runs there. The world is created lazily per page and again after a navigation destroys it.
 
+A context id is only a number, and a navigation into a new renderer process starts the numbering
+again: the id kept from the old document can then name another live context -- measured 2026-12-26
+on r79, a child frame's MAIN world (first read on site A, then a cross-site page with two same-site
+frames: the read answered from the frame, and the frame's hooked querySelector counted it). So every
+script sent here first proves the world is ours (``_Stamp``); a context that cannot is dropped and
+made again.
+
 ``evaluate()`` returns ``None`` when the read is impossible (no CDP session, page closed, a
 navigation mid-call). Callers fall back to their safe default -- never to the page world.
 
@@ -17,16 +24,59 @@ Mirrors sdk/node/src/isolated.ts and sdk/dotnet/src/Clearcote/IsolatedWorld.cs.
 
 import asyncio
 import json
-
-
-def _expression(fn_source, arg):
-    return "(%s)(%s)" % (fn_source, json.dumps(arg))
+import secrets
 
 
 def _value(result):
     if not isinstance(result, dict) or "exceptionDetails" in result:
         return None
     return (result.get("result") or {}).get("value")
+
+
+class _Stamp:
+    """Proof that a cached context id still names the world this SDK created.
+
+    The first script sent to a new world sets a random global there; every later one runs only if
+    that global is present and otherwise answers ``mark``. Any other context -- the page's own world,
+    a frame's, another isolated world -- lacks the global, so a reused id is noticed before anything
+    of the caller's runs in it. No extra CDP call, and nothing the page can read: the global lives in
+    the isolated world, and the check in a foreign world is one read of an undefined property.
+
+    The check sits where the ARGUMENT is evaluated, which is before the function is called:
+    ``(fn)(globalThis[key]===1 ? arg : throw mark)``. The script still begins with ``(fn)(``."""
+
+    __slots__ = ("key", "mark", "placed")
+
+    def __init__(self):
+        self.key = "__cc" + secrets.token_hex(8)
+        self.mark = "clearcote-stale-world:" + self.key
+        self.placed = False
+
+    def call(self, fn_source, arg_json):
+        """``(fn_source)(arg)`` with the check in the argument; ``arg_json`` is the argument as JSON text."""
+        key = json.dumps(self.key)
+        if not self.placed:
+            return "(%s)((globalThis[%s]=1,%s))" % (fn_source, key, arg_json)
+        return "(%s)(globalThis[%s]===1?%s:(()=>{throw %s})())" % (fn_source, key, arg_json, json.dumps(self.mark))
+
+    def function(self, fn_source):
+        """``fn_source`` (a ``function (arg) { ... }`` called on a node), guarded."""
+        key = json.dumps(self.key)
+        check = ("globalThis[%s]=1" % key if not self.placed
+                 else "if(globalThis[%s]!==1)return %s" % (key, json.dumps(self.mark)))
+        return "function(a){%s;return(%s).call(this,a)}" % (check, fn_source)
+
+    def settle(self, result):
+        """Read a Runtime.evaluate / callFunctionOn answer: True when it came from a foreign context
+        (drop the world). A clean answer from a new world means the global is now in place."""
+        if not isinstance(result, dict):
+            return False
+        thrown = (result.get("exceptionDetails") or {}).get("exception") or {}
+        if (result.get("result") or {}).get("value") == self.mark or thrown.get("value") == self.mark:
+            return True
+        if "exceptionDetails" not in result:
+            self.placed = True
+        return False
 
 
 def _node_at_params(x, y, scroll):
@@ -85,6 +135,7 @@ class IsolatedWorld:
         self._page = page
         self._cdp = None
         self._ctx = None
+        self._stamp = None
         self._frame = None
 
     def _ensure(self):
@@ -94,6 +145,7 @@ class IsolatedWorld:
             self._frame = self._cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
             self._ctx = self._cdp.send(
                 "Page.createIsolatedWorld", {"frameId": self._frame})["executionContextId"]
+            self._stamp = _Stamp()
 
     def evaluate(self, fn_source, arg=None, await_promise=False):
         """Run ``(fn_source)(arg)`` (``arg`` JSON-serialisable) and return its JSON value, or None.
@@ -101,9 +153,13 @@ class IsolatedWorld:
         for _ in range(2):  # a stale context (navigation) is re-created once
             try:
                 self._ensure()
-                return _value(self._cdp.send("Runtime.evaluate", {
-                    "expression": _expression(fn_source, arg), "contextId": self._ctx,
-                    "returnByValue": True, **({"awaitPromise": True} if await_promise else {})}))
+                stamp = self._stamp
+                result = self._cdp.send("Runtime.evaluate", {
+                    "expression": stamp.call(fn_source, json.dumps(arg)), "contextId": self._ctx,
+                    "returnByValue": True, **({"awaitPromise": True} if await_promise else {})})
+                if not stamp.settle(result):
+                    return _value(result)
+                self._ctx = None   # the id named another context: make the world again
             except Exception:  # noqa: BLE001
                 self._ctx = None
         return None
@@ -161,16 +217,20 @@ class IsolatedWorld:
         for _ in range(2):
             try:
                 self._ensure()
+                stamp = self._stamp
                 obj = self._cdp.send("DOM.resolveNode", {
                     "backendNodeId": backend_node_id, "executionContextId": self._ctx})["object"]
                 try:
-                    return _value(self._cdp.send("Runtime.callFunctionOn",
-                                                 _call_params(obj["objectId"], fn_source, arg)))
+                    result = self._cdp.send("Runtime.callFunctionOn", _call_params(
+                        obj["objectId"], stamp.function(fn_source), arg))
                 finally:
                     try:
                         self._cdp.send("Runtime.releaseObject", {"objectId": obj["objectId"]})
                     except Exception:  # noqa: BLE001
                         pass
+                if not stamp.settle(result):
+                    return _value(result)
+                self._ctx = None
             except Exception:  # noqa: BLE001
                 self._ctx = None
         return None
@@ -187,6 +247,7 @@ class AsyncIsolatedWorld:
         self._page = page
         self._cdp = None
         self._ctx = None
+        self._stamp = None
         self._frame = None
         self._lock = None   # made on first use, inside the running event loop
 
@@ -211,14 +272,20 @@ class AsyncIsolatedWorld:
                     self._frame = tree["frameTree"]["frame"]["id"]
                     created = await self._cdp.send("Page.createIsolatedWorld", {"frameId": self._frame})
                     self._ctx = created["executionContextId"]
+                    self._stamp = _Stamp()
 
     async def evaluate(self, fn_source, arg=None, await_promise=False):
         for _ in range(2):
             try:
                 await self._ensure()
-                return _value(await self._cdp.send("Runtime.evaluate", {
-                    "expression": _expression(fn_source, arg), "contextId": self._ctx,
-                    "returnByValue": True, **({"awaitPromise": True} if await_promise else {})}))
+                stamp, ctx = self._stamp, self._ctx
+                result = await self._cdp.send("Runtime.evaluate", {
+                    "expression": stamp.call(fn_source, json.dumps(arg)), "contextId": ctx,
+                    "returnByValue": True, **({"awaitPromise": True} if await_promise else {})})
+                if not stamp.settle(result):
+                    return _value(result)
+                if self._ctx == ctx:
+                    self._ctx = None
             except Exception:  # noqa: BLE001
                 self._ctx = None
         return None
@@ -258,16 +325,21 @@ class AsyncIsolatedWorld:
         for _ in range(2):
             try:
                 await self._ensure()
+                stamp, ctx = self._stamp, self._ctx
                 obj = (await self._cdp.send("DOM.resolveNode", {
-                    "backendNodeId": backend_node_id, "executionContextId": self._ctx}))["object"]
+                    "backendNodeId": backend_node_id, "executionContextId": ctx}))["object"]
                 try:
-                    return _value(await self._cdp.send("Runtime.callFunctionOn",
-                                                       _call_params(obj["objectId"], fn_source, arg)))
+                    result = await self._cdp.send("Runtime.callFunctionOn", _call_params(
+                        obj["objectId"], stamp.function(fn_source), arg))
                 finally:
                     try:
                         await self._cdp.send("Runtime.releaseObject", {"objectId": obj["objectId"]})
                     except Exception:  # noqa: BLE001
                         pass
+                if not stamp.settle(result):
+                    return _value(result)
+                if self._ctx == ctx:
+                    self._ctx = None
             except Exception:  # noqa: BLE001
                 self._ctx = None
         return None
