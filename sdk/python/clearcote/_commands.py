@@ -126,7 +126,13 @@ def usage():
 
 
 def _out(line=""):
-    sys.stdout.write(f"{line}\n")
+    try:
+        sys.stdout.write(f"{line}\n")
+    except UnicodeEncodeError:
+        # A console that cannot show a character (a page title in another script on a Western code page)
+        # prints a placeholder for it instead of ending the command.
+        enc = getattr(sys.stdout, "encoding", None) or "ascii"
+        sys.stdout.write(f"{line}\n".encode(enc, "replace").decode(enc))
     sys.stdout.flush()
 
 
@@ -1117,6 +1123,10 @@ def _run(argv):
                 proxy = to_proxy_spec(a.proxy)
             except ValueError as e:
                 fail(str(e), 2)
+        out_path = a.output or time.strftime("clearcote-report-%Y%m%d-%H%M%S.json")
+        if not os.path.isdir(os.path.dirname(os.path.abspath(out_path))):
+            # Said before the visit, which takes a while and uses a seat: afterwards the result would be lost.
+            fail(f"cannot write {out_path}: its directory does not exist", 2)
         _err("[clearcote] opening the page and watching it for "
              f"{a.wait} s (nothing is clicked or typed) ...")
         report = run_report(a.url, launch, lambda: _info_for_report(a.proxy),
@@ -1124,7 +1134,7 @@ def _run(argv):
                             proxy_label=proxy_label(proxy["server"]) if proxy else None,
                             fingerprint=a.fingerprint, platform=a.platform, wait_sec=float(a.wait),
                             screenshot=not a.no_screenshot, note=a.note)
-        path = write_report(report, a.output or time.strftime("clearcote-report-%Y%m%d-%H%M%S.json"))
+        path = write_report(report, out_path)
         for line in report_lines(report, os.path.abspath(path)):
             _out(line)
         return 0

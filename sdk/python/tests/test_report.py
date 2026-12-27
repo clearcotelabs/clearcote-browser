@@ -203,3 +203,33 @@ def test_the_summary_lines_match_the_node_sdk():
         "Picture         not included",
         "Written to      C:/x.json",
     ]
+
+
+def test_errors_lose_query_strings_and_paths_lose_the_home_directory():
+    e = RuntimeError("Page.goto: net::ERR_FAILED at https://u:p@shop.test/login?session=SECRET&x=1\nCall log:")
+    assert _report.clean_error(e) == "Page.goto: net::ERR_FAILED at https://shop.test/login"
+    info = {"binary": {"path": "C:\\Users\\Jane Doe\\AppData\\clearcote\\chrome.exe", "cached": [{"path": "c:/users/jane doe/x"}]},
+            "n": 3}
+    out = _report.scrub_home(info, home="C:\\Users\\Jane Doe")
+    assert out == {"binary": {"path": "~\\AppData\\clearcote\\chrome.exe", "cached": [{"path": "~/x"}]}, "n": 3}
+    assert _report.scrub_home({"p": "/home/jane/.cache/x", "q": "/HOME/JANE"}, home="/home/jane") == {"p": "~/.cache/x", "q": "/HOME/JANE"}
+    assert _report.scrub_home({"p": "/x"}, home="/") == {"p": "/x"}
+
+
+def test_a_line_the_console_cannot_show_is_printed_with_placeholders(monkeypatch):
+    import io
+
+    raw = io.BytesIO()
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict"))
+    _commands._out("Title at end    \u767b\u5f55 ok")
+    import sys
+    sys.stdout.flush()
+    assert raw.getvalue().decode("cp1252").strip() == "Title at end    ?? ok"
+
+
+def test_an_output_directory_that_does_not_exist_is_refused_before_the_visit(tmp_path, monkeypatch):
+    def launch(**kw):
+        raise AssertionError("the browser must not start")
+
+    monkeypatch.setattr("clearcote.launch", launch)
+    assert _commands.main(["report", "https://shop.test/", "-o", str(tmp_path / "missing" / "x.json")]) == 2

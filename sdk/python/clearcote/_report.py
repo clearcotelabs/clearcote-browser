@@ -10,7 +10,8 @@ JavaScript world (the title, the serialized document, the frame list, and one sc
 so the visit behaves like a script that navigates and waits.
 
 Nothing secret is written: the proxy is recorded without its credentials, the licence key is masked by
-``clearcote info``, and addresses the browser visited are recorded without their query strings. The text
+``clearcote info``, addresses the browser visited are recorded without their query strings (also inside error
+messages), and this user's home directory is written as ``~`` in every path. The text
 and the picture are the page as a fresh profile sees it; the command says so, and asks to check the file
 before sending it.
 
@@ -53,9 +54,17 @@ ENV_FN = ("() => ({userAgent: navigator.userAgent, languages: navigator.language
 _CREDENTIALS = re.compile(r"([a-z][a-z0-9+.-]*://)[^/?#\s]*@", re.I)
 
 
+#: An address's query string or fragment, wherever the address stands in a text.
+_URL_TAIL = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s?#'\"]*)[?#][^\s'\"]*", re.I)
+
+
 def _first_line(e, limit=300):
-    """An exception's first line, without the login of any address it quotes."""
-    return _CREDENTIALS.sub(r"\1", (str(e).splitlines() or [type(e).__name__])[0])[:limit]
+    """An exception's first line, without the login or the query string of any address it quotes."""
+    line = _CREDENTIALS.sub(r"\1", (str(e).splitlines() or [type(e).__name__])[0])
+    return _URL_TAIL.sub(r"\1", line)[:limit]
+
+
+clean_error = _first_line
 
 
 def strip_url(url):
@@ -67,6 +76,28 @@ def strip_url(url):
 def safe_target(url):
     """The address the user asked for, kept with its query (they typed it) but never with credentials."""
     return _CREDENTIALS.sub(r"\1", str(url or ""))[:500]
+
+
+def scrub_home(value, home=None):
+    """``value`` with this user's home directory written as ``~`` in every string, so the file does not
+    carry the account name inside paths (cache, licence file, browser binary)."""
+    import os
+    home = os.path.expanduser("~") if home is None else home
+    if not home or len(home) < 4:
+        return value
+    forms = {home, home.replace("\\", "/"), home.replace("/", "\\")}
+    rx = re.compile("|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)), re.I if "\\" in home else 0)
+
+    def walk(v):
+        if isinstance(v, str):
+            return rx.sub("~", v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+
+    return walk(value)
 
 
 def checks_in(texts):
@@ -213,7 +244,7 @@ def run_report(url, launch_fn, info_fn, headless=True, proxy=None, proxy_label=N
         info = info_fn()
     except Exception as e:  # noqa: BLE001
         info = {"error": _first_line(e)}
-    return build_report(url, options, info, part, shot, note=note)
+    return build_report(url, options, scrub_home(info), scrub_home(part), shot, note=note)
 
 
 def report_lines(report, path):

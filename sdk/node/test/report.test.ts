@@ -1,7 +1,7 @@
 // `clearcote report`: what one visit records, and what never reaches the file (mirrors sdk/python/tests/test_report.py).
 import { describe, expect, it } from "vitest";
 import {
-  buildReport, checksIn, fullPageCheck, reportLines, runReport, safeTarget, stripUrl, visit, defaultReportName,
+  buildReport, checksIn, cleanError, fullPageCheck, reportLines, runReport, safeTarget, scrubHome, stripUrl, visit, defaultReportName,
 } from "../src/report.js";
 import { USAGE, commandUsage, infoForReport } from "../src/cli-commands.js";
 
@@ -139,6 +139,15 @@ describe("clearcote report", () => {
       "Picture         not included",
       "Written to      C:/x.json",
     ]);
+  });
+
+  it("removes query strings from errors and the home directory from paths", () => {
+    const e = new Error("Page.goto: net::ERR_FAILED at https://u:p@shop.test/login?session=SECRET&x=1\nCall log:");
+    expect(cleanError(e)).toBe("Page.goto: net::ERR_FAILED at https://shop.test/login");
+    const info = { binary: { path: "C:\\Users\\Jane Doe\\AppData\\clearcote\\chrome.exe", cached: [{ path: "c:/users/jane doe/x" }] }, n: 3 };
+    expect(scrubHome(info, "C:\\Users\\Jane Doe")).toEqual({ binary: { path: "~\\AppData\\clearcote\\chrome.exe", cached: [{ path: "~/x" }] }, n: 3 });
+    expect(scrubHome({ p: "/home/jane/.cache/x", q: "/HOME/JANE" }, "/home/jane")).toEqual({ p: "~/.cache/x", q: "/HOME/JANE" });
+    expect(scrubHome({ p: "/x" }, "/")).toEqual({ p: "/x" });
   });
 
   it("is documented, and does not launch a second time for its info", async () => {

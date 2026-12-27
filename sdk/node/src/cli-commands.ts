@@ -18,7 +18,7 @@
 import { parseArgs } from "node:util";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   download,
   launch,
@@ -642,12 +642,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     if (values.wait !== undefined && !/^[1-9][0-9]*$/.test(values.wait)) fail("--wait must be a whole number of at least 1", 2);
     const waitSec = values.wait === undefined ? 20 : Number(values.wait);
     const proxy = values.proxy ? proxyOption(values.proxy) : undefined;
+    const outPath = values.output ?? defaultReportName();
+    if (!existsSync(dirname(resolve(outPath)))) {
+      // Said before the visit, which takes a while and uses a seat: afterwards the result would be lost.
+      fail(`cannot write ${outPath}: its directory does not exist`, 2);
+    }
     process.stderr.write(`[clearcote] opening the page and watching it for ${waitSec} s (nothing is clicked or typed) ...\n`);
     const report = await runReport(url, (o) => launch({ ...o } as never) as never, () => infoForReport(values.proxy), {
       headless: !values.headed, proxy, proxyLabel: proxy ? proxyLabel(proxy.server) : undefined,
       fingerprint: values.fingerprint, platform: values.platform, waitSec, screenshot: !values["no-screenshot"], note: values.note,
     });
-    const path = writeReport(report, values.output ?? defaultReportName());
+    const path = writeReport(report, outPath);
     for (const line of reportLines(report, resolve(path))) out(line);
     return;
   }

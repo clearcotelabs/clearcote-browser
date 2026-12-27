@@ -10,13 +10,15 @@
 // so the visit behaves like a script that navigates and waits.
 //
 // Nothing secret is written: the proxy is recorded without its credentials, the licence key is masked by
-// `clearcote info`, and addresses the browser visited are recorded without their query strings. The text
+// `clearcote info`, addresses the browser visited are recorded without their query strings (also inside error
+// messages), and this user's home directory is written as `~` in every path. The text
 // and the picture are the page as a fresh profile sees it; the command says so, and asks to check the file
 // before sending it.
 //
 // Mirrors sdk/python/clearcote/_report.py (same file shape, same rules).
 
 import { writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isolatedEvaluate } from "./challenge.js";
 
 export const SCHEMA = 1;
@@ -45,8 +47,30 @@ export const ENV_FN = "() => ({userAgent: navigator.userAgent, languages: naviga
 
 /** The login part of an address, wherever the address stands in a text (an error message quotes the page's). */
 const CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/gi;
-const firstLine = (e: unknown, max = 300): string => (String((e as Error)?.message ?? e).split("\n")[0] || "Error")
-  .replace(CREDENTIALS, "$1").slice(0, max);
+/** An address's query string or fragment, wherever the address stands in a text. */
+const URL_TAIL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#'"]*)[?#][^\s'"]*/gi;
+
+/** The first line of an error, without the login or the query string of any address it quotes. */
+export function cleanError(e: unknown, max = 300): string {
+  return (String((e as Error)?.message ?? e).split("\n")[0] || "Error").replace(CREDENTIALS, "$1").replace(URL_TAIL, "$1").slice(0, max);
+}
+const firstLine = cleanError;
+
+/** `value` with this user's home directory written as `~` in every string, so the file does not carry the
+ *  account name inside paths (cache, licence file, browser binary). */
+export function scrubHome<T>(value: T, home: string = homedir()): T {
+  if (!home || home.length < 4) return value;
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const forms = [...new Set([home, home.replace(/\\/g, "/"), home.replace(/\//g, "\\")])].sort((a, b) => b.length - a.length);
+  const rx = new RegExp(forms.map(esc).join("|"), home.includes("\\") ? "gi" : "g");
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return v.replace(rx, "~");
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(value) as T;
+}
 
 /** An address without credentials, query string or fragment: what the report keeps of visited pages. */
 export function stripUrl(url: string | undefined | null): string {
@@ -280,7 +304,7 @@ export async function runReport(
   } catch (e) {
     info = { error: firstLine(e) };
   }
-  return buildReport(url, options, info, part!, shot, o.note);
+  return buildReport(url, options, scrubHome(info), scrubHome(part!), shot, o.note);
 }
 
 /** What the command prints after writing the file. */
