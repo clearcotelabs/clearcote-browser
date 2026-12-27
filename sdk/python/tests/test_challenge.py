@@ -74,12 +74,13 @@ def test_both_helpers_are_public_in_the_sync_and_async_modules():
 def test_isolated_evaluate_runs_the_function_in_an_isolated_world():
     cdp = _FakeCdp(values=["Example"])
     fn = "(sel) => document.querySelector(sel).textContent"
-    assert isolated_evaluate(_FakePage(cdp), fn, "h1") == "Example"
+    page = _FakePage(cdp)
+    assert isolated_evaluate(page, fn, "h1") == "Example"
     methods = [m for m, _ in cdp.calls]
     assert methods == ["Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate"]
     ev = cdp.calls[-1][1]
-    assert ev == {"expression": "(%s)(%s)" % (fn, json.dumps("h1")), "contextId": 8,
-                  "returnByValue": True, "awaitPromise": True}
+    assert ev == {"expression": '(%s)((globalThis["%s"]=1,%s))' % (fn, page._cc_isolated_world._stamp.key, json.dumps("h1")),
+                  "contextId": 8, "returnByValue": True, "awaitPromise": True}
     assert "Runtime.enable" not in methods
 
 
@@ -119,7 +120,7 @@ def test_wait_returns_at_once_when_no_challenge_page_is_showing():
     page = _FakePage(cdp)
     assert wait_for_challenge(page) is True
     assert len(page.waits) == CLEAR_READS - 1
-    assert all(p["expression"].startswith("(" + CHALLENGE_STATE) for m, p in cdp.calls if m == "Runtime.evaluate")
+    assert all(p["expression"].startswith("(" + CHALLENGE_STATE + ")(") for m, p in cdp.calls if m == "Runtime.evaluate")
 
 
 def test_wait_sits_through_the_challenge_the_reload_and_a_loading_document():
@@ -163,3 +164,22 @@ async def test_async_helpers():
         await isolated_evaluate_async(_AsyncPage(_FakeCdp(thrown="Error: boom")), "() => { throw new Error('boom') }")
     assert await wait_for_challenge_async(_AsyncPage(_FakeCdp(values=["n", "n"]))) is True
     assert await wait_for_challenge_async(_AsyncPage(_FakeCdp(values=["c"])), timeout=0) is False
+
+
+def test_isolated_evaluate_never_answers_from_a_context_that_is_not_its_world():
+    # The id kept from before a navigation now names another context: it answers the stamp's mark.
+    # isolated_evaluate makes the world again and returns the real value, never the mark.
+    class _Reused(_FakeCdp):
+        def send(self, method, params=None):
+            if method == "Runtime.evaluate" and params["contextId"] == 8 and "]===1?" in params["expression"]:
+                self.calls.append((method, params))
+                mark = params["expression"].rsplit('throw "', 1)[1].split('"')[0]
+                return {"exceptionDetails": {"text": "Uncaught", "exception": {"type": "string", "value": mark}}}
+            return super().send(method, params)
+
+    cdp = _Reused(values=["one", "two"])
+    page = _FakePage(cdp)
+    assert isolated_evaluate(page, "() => 1") == "one"
+    assert isolated_evaluate(page, "() => 1") == "two"
+    assert page._cc_isolated_world._ctx == 9
+    assert [m for m, _ in cdp.calls].count("Page.createIsolatedWorld") == 2

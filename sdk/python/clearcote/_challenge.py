@@ -40,7 +40,7 @@ class IsolatedEvaluateError(RuntimeError):
     """``isolated_evaluate`` could not run the function, or the function threw."""
 
 
-def _params(fn_source, arg, ctx):
+def _params(fn_source, arg, ctx, stamp=None):
     if not isinstance(fn_source, str) or not fn_source.strip():
         raise ValueError("isolated_evaluate: fn must be the source of a JavaScript function, "
                          "for example \"() => document.title\"")
@@ -48,8 +48,8 @@ def _params(fn_source, arg, ctx):
         encoded = json.dumps(arg)
     except (TypeError, ValueError):
         raise ValueError("isolated_evaluate: arg must be a JSON value") from None
-    return {"expression": "(%s)(%s)" % (fn_source, encoded), "contextId": ctx,
-            "returnByValue": True, "awaitPromise": True}
+    return {"expression": stamp.call(fn_source, encoded) if stamp else "(%s)(%s)" % (fn_source, encoded),
+            "contextId": ctx, "returnByValue": True, "awaitPromise": True}
 
 
 def _thrown(result):
@@ -89,11 +89,15 @@ def isolated_evaluate(page, fn, arg=None):
     for _ in range(2):  # a world a navigation destroyed is made again once
         try:
             world._ensure()
-            result = world._cdp.send("Runtime.evaluate", _params(fn, arg, world._ctx))
+            stamp = world._stamp
+            result = world._cdp.send("Runtime.evaluate", _params(fn, arg, world._ctx, stamp))
         except ValueError:
             raise
         except Exception as e:  # noqa: BLE001
             world._ctx, last = None, e
+            continue
+        if stamp.settle(result):   # the id named another context (see _isolated._Stamp)
+            world._ctx, last = None, RuntimeError("the isolated world was replaced by a navigation")
             continue
         thrown = _thrown(result)
         if thrown is not None:
@@ -108,11 +112,15 @@ async def isolated_evaluate_async(page, fn, arg=None):
     for _ in range(2):
         try:
             await world._ensure()
-            result = await world._cdp.send("Runtime.evaluate", _params(fn, arg, world._ctx))
+            stamp = world._stamp
+            result = await world._cdp.send("Runtime.evaluate", _params(fn, arg, world._ctx, stamp))
         except ValueError:
             raise
         except Exception as e:  # noqa: BLE001
             world._ctx, last = None, e
+            continue
+        if stamp.settle(result):
+            world._ctx, last = None, RuntimeError("the isolated world was replaced by a navigation")
             continue
         thrown = _thrown(result)
         if thrown is not None:

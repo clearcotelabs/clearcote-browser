@@ -45,6 +45,13 @@ public static class Challenge
     /// The expression IsolatedEvaluateAsync sends.
     internal static string Expression(string? fn, object? arg)
     {
+        var (source, encoded) = Parts(fn, arg);
+        return $"({source})({encoded})";
+    }
+
+    /// The function source and the JSON text of the argument that IsolatedEvaluateAsync sends.
+    internal static (string Source, string ArgJson) Parts(string? fn, object? arg)
+    {
         if (string.IsNullOrWhiteSpace(fn))
             throw new ArgumentException(
                 "IsolatedEvaluateAsync: fn must be the source of a JavaScript function, for example \"() => document.title\"", nameof(fn));
@@ -54,7 +61,7 @@ public static class Challenge
         {
             throw new ArgumentException("IsolatedEvaluateAsync: arg must be a JSON value", nameof(arg));
         }
-        return $"({fn})({encoded})";
+        return (fn!, encoded);
     }
 
     /// The message of a script exception in a Runtime.evaluate answer, or null.
@@ -105,11 +112,11 @@ public static class Challenge
     /// <see cref="IsolatedEvaluateException"/> when the function throws or the page cannot be reached.
     public static async Task<T?> IsolatedEvaluateAsync<T>(this IPage page, string fn, object? arg = null)
     {
-        var expression = Expression(fn, arg);
+        var (source, argJson) = Parts(fn, arg);
         JsonElement result;
         try
         {
-            result = await IsolatedWorld.For(page).EvaluateRawAsync(expression).ConfigureAwait(false);
+            result = await IsolatedWorld.For(page).EvaluateRawAsync(source, argJson).ConfigureAwait(false);
         }
         catch (Exception e)
         {

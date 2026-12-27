@@ -46,8 +46,8 @@ export interface WaitForChallengeOptions {
   timeout?: number;
 }
 
-/** @internal The expression isolatedEvaluate sends. */
-export function isolatedExpression(fn: unknown, arg: unknown): string {
+/** @internal The function source and the JSON text of the argument that isolatedEvaluate sends. */
+export function isolatedParts(fn: unknown, arg: unknown): [string, string] {
   const source = typeof fn === "function" ? String(fn) : fn;
   if (typeof source !== "string" || !source.trim()) {
     throw new TypeError("isolatedEvaluate: fn must be a function or the source of one, for example \"() => document.title\"");
@@ -55,6 +55,12 @@ export function isolatedExpression(fn: unknown, arg: unknown): string {
   let encoded: string | undefined;
   try { encoded = JSON.stringify(arg ?? null); } catch { encoded = undefined; }
   if (encoded === undefined) throw new TypeError("isolatedEvaluate: arg must be a JSON value");
+  return [source, encoded];
+}
+
+/** @internal `(fn)(arg)` as text, before the isolated world adds its own check. */
+export function isolatedExpression(fn: unknown, arg: unknown): string {
+  const [source, encoded] = isolatedParts(fn, arg);
   return `(${source})(${encoded})`;
 }
 
@@ -95,10 +101,10 @@ export class ChallengeWaiter {
  * function throws or the page cannot be reached.
  */
 export async function isolatedEvaluate<T = unknown>(page: object, fn: string | ((arg: any) => unknown), arg?: unknown): Promise<T> {
-  const expression = isolatedExpression(fn, arg);
+  const [source, encoded] = isolatedParts(fn, arg);
   let result: any;
   try {
-    result = await worldFor(page).evaluateRaw(expression);
+    result = await worldFor(page).evaluateRaw(source, encoded);
   } catch (err) {
     throw new IsolatedEvaluateError(`isolatedEvaluate: the page could not be reached: ${(err as Error)?.message ?? err}`, { cause: err });
   }

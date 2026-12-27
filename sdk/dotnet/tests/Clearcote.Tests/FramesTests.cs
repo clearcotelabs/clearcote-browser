@@ -37,9 +37,9 @@ public class FramesTests
                 "DOM.getNodeForLocation" => CrossOrigin ? "{\"backendNodeId\":4,\"frameId\":\"MAIN\"}" : "{\"backendNodeId\":9,\"frameId\":\"C1\"}",
                 "DOM.getFrameOwner" => "{\"backendNodeId\":4}",
                 "DOM.resolveNode" => "{\"object\":{\"objectId\":\"o" + p!["backendNodeId"] + "\"}}",
-                "Runtime.callFunctionOn" => Call((string)p!["functionDeclaration"]),
+                "Runtime.callFunctionOn" => Call(WorldStamp.Unstamped((string)p!["functionDeclaration"])),
                 "Runtime.releaseObject" => "{}",
-                "Runtime.evaluate" => Eval((string)p!["expression"]),
+                "Runtime.evaluate" => Eval(WorldStamp.Unstamped((string)p!["expression"])),
                 _ => "{}",
             };
             return Task.FromResult<JsonElement?>(JsonDocument.Parse(json).RootElement.Clone());
@@ -155,7 +155,7 @@ public class FramesTests
         lock (f.Cdp.Calls) calls = f.Cdp.Calls.ToList();
         Assert.Contains(calls, c => c.Method == "Page.createIsolatedWorld" && (string)c.Args!["frameId"] == "C1");
         Assert.Contains(calls, c => c.Method == "DOM.getFrameOwner" && (string)c.Args!["frameId"] == "C1");
-        var hit = calls.First(c => c.Method == "Runtime.callFunctionOn" && (string)c.Args!["functionDeclaration"] == IsolatedWorld.HitInBox);
+        var hit = calls.First(c => c.Method == "Runtime.callFunctionOn" && WorldStamp.Unstamped((string)c.Args!["functionDeclaration"]) == IsolatedWorld.HitInBox);
         var arg = (Dictionary<string, object?>)((object[])hit.Args!["arguments"])[0];
         var fbox = (Dictionary<string, object?>)arg["value"]!;
         Assert.Equal(BX - OX, (double)fbox["x"]!, 6);

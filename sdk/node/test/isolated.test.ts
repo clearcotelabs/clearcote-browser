@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   IsolatedWorld, worldFor, nodeAtParams, ISO_ACTIVE_FIELD, ISO_ACTIVE_VALUE, ISO_DESCRIBE, ISO_FORM_CONTROL, ISO_PLATFORM,
-  ISO_SCROLL, ISO_VIEWPORT, ISO_VIEWPORT_GRID, ISO_HIT_IN_BOX, ISO_LABEL_OF, ISO_LISTBOX_ROW, ISO_CSS_BOX, ISO_SCROLL_BY, ISO_MOVE_OFF_SAFE, topChildFrame,
+  ISO_SCROLL, ISO_VIEWPORT, ISO_VIEWPORT_GRID, ISO_HIT_IN_BOX, ISO_LABEL_OF, ISO_LISTBOX_ROW, ISO_CSS_BOX, ISO_SCROLL_BY, ISO_MOVE_OFF_SAFE, topChildFrame, unstamped,
 } from "../src/isolated.js";
 
 // A read that takes an argument (the CSS-only ISO_IS_FOCUSED this used went with the hit-test port).
@@ -50,7 +50,9 @@ describe("IsolatedWorld", () => {
     const ev = cdp.calls[3][1];
     expect(ev.contextId).toBe(8);
     expect(ev.returnByValue).toBe(true);
-    expect(ev.expression).toBe(`(${ISO_IS_FOCUSED})(${JSON.stringify("#q")})`);
+    // the caller's script, with the proof that the context is still this world in its argument
+    expect(unstamped(ev.expression)).toBe(`(${ISO_IS_FOCUSED})(${JSON.stringify("#q")})`);
+    expect(ev.expression).toMatch(/^\(\(s\) => [\s\S]*\)\(globalThis\["__cc[0-9a-f]{16}"\]===1\?"#q":/);
   });
 
   it("re-creates the world after a navigation", async () => {
@@ -141,7 +143,7 @@ describe("IsolatedWorld hit test and node calls", () => {
     const cdp = new HitCdp({ backendNodeId: 7, frameId: "MAIN" }, null, [[0, 547]]);
     const w = new IsolatedWorld(fakePage(cdp));
     expect(await w.nodeAt(100, 50)).toBe(7);
-    expect(cdp.calls.find(([m]) => m === "Runtime.evaluate")![1].expression).toBe(`(${ISO_SCROLL})(null)`);
+    expect(unstamped(cdp.calls.find(([m]) => m === "Runtime.evaluate")![1].expression)).toBe(`(${ISO_SCROLL})(null)`);
     expect(cdp.calls.find(([m]) => m === "DOM.getNodeForLocation")![1]).toMatchObject({ x: 100, y: 597 });
     // ... and taken as given when it does (no second read)
     const cdp2 = new HitCdp({ backendNodeId: 8, frameId: "MAIN" });
@@ -173,7 +175,8 @@ describe("IsolatedWorld hit test and node calls", () => {
     expect(res).toEqual({ backendNodeId: 42, executionContextId: 8 }); // the isolated world
     const call = cdp.calls.find(([m]) => m === "Runtime.callFunctionOn")![1];
     expect(call.objectId).toBe("obj-1");
-    expect(call.functionDeclaration).toBe(ISO_DESCRIBE);
+    expect(unstamped(call.functionDeclaration)).toBe(ISO_DESCRIBE);
+    expect(call.functionDeclaration).not.toBe(ISO_DESCRIBE);   // guarded
     expect(call.arguments).toEqual([{ value: { want: "select" } }]);
     expect(call.returnByValue).toBe(true);
     expect(methods.indexOf("Runtime.releaseObject")).toBeGreaterThan(methods.indexOf("Runtime.callFunctionOn"));
@@ -309,5 +312,74 @@ describe("ISO_LABEL_OF on a stand-in DOM", () => {
   it("not a checkbox or radio: null", () => {
     const input: any = { nodeType: 1, tagName: "INPUT", type: "text" };
     expect(vm.runInNewContext(`(${ISO_LABEL_OF}).call(input)`, { input })).toBeNull();
+  });
+});
+
+
+// A navigation into a new renderer process restarts context ids, so the id kept from the old document
+// can name a live context that is not ours (measured 2026-12-26 on r79: a child frame's MAIN world).
+// Nothing errors there; the stamp is what notices.
+describe("a context id that now names another context", () => {
+  /** Context 8 is ours until navigate(); after it id 8 is someone else's and a new world gets id 9. */
+  class ReusedIdCdp {
+    calls: [string, any][] = [];
+    nextCtx = 7;
+    keys = new Map<number, string>();
+    foreign = new Set<number>();
+    ranInForeign: string[] = [];
+    resolvedIn = 0;
+    constructor(public values: unknown[]) {}
+    navigate() { this.foreign = new Set(this.keys.keys()); this.keys.clear(); }
+    private owns(ctx: number, script: string): boolean {
+      const key = /globalThis\["(__cc[0-9a-f]{16})"\]/.exec(script)![1];
+      if (script.includes(`globalThis["${key}"]=1`)) { this.keys.set(ctx, key); return true; }
+      return this.keys.get(ctx) === key;
+    }
+    async send(method: string, params?: any): Promise<any> {
+      this.calls.push([method, params]);
+      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "MAIN" } } };
+      if (method === "Page.createIsolatedWorld") return { executionContextId: ++this.nextCtx };
+      if (method === "DOM.resolveNode") { this.resolvedIn = params.executionContextId; return { object: { objectId: "obj-1" } }; }
+      if (method === "Runtime.releaseObject") return {};
+      const script: string = params.expression ?? params.functionDeclaration;
+      const ctx: number = params.contextId ?? this.resolvedIn;
+      if (this.owns(ctx, script)) return { result: { value: this.values.shift() } };
+      this.ranInForeign.push(script);
+      const mark = /clearcote-stale-world:__cc[0-9a-f]{16}/.exec(script)![0];
+      return method === "Runtime.evaluate"
+        ? { exceptionDetails: { text: "Uncaught", exception: { type: "string", value: mark } } }
+        : { result: { value: mark } };
+    }
+  }
+
+  it("evaluate notices it and makes the world again", async () => {
+    const cdp = new ReusedIdCdp(["first", "second"]);
+    const w = new IsolatedWorld(fakePage(cdp as any));
+    expect(await w.evaluate("() => document.title")).toBe("first");
+    cdp.navigate();
+    expect(await w.evaluate("() => document.title")).toBe("second");
+    expect(cdp.calls.filter(([m]) => m === "Page.createIsolatedWorld").length).toBe(2);
+    expect(cdp.calls.filter(([m]) => m === "Runtime.evaluate").map(([, p]) => p.contextId)).toEqual([8, 8, 9]);
+    expect(cdp.ranInForeign.length).toBe(1);   // only the guard reached the other context
+  });
+
+  it("evaluateRaw (isolatedEvaluate) never hands back the other context's answer", async () => {
+    const cdp = new ReusedIdCdp(["first", "second"]);
+    const w = new IsolatedWorld(fakePage(cdp as any));
+    expect((await w.evaluateRaw("() => 1", "null")).result.value).toBe("first");
+    cdp.navigate();
+    const again = await w.evaluateRaw("() => 1", "null");
+    expect(again.result.value).toBe("second");
+    expect(again.exceptionDetails).toBeUndefined();
+  });
+
+  it("callOnNode notices it too", async () => {
+    const cdp = new ReusedIdCdp(["first", "second"]);
+    const w = new IsolatedWorld(fakePage(cdp as any));
+    expect(await w.evaluate("() => 1")).toBe("first");   // world 8, key placed
+    cdp.navigate();
+    expect(await w.callOnNode(42, "function () { return this.tagName }")).toBe("second");
+    expect(cdp.ranInForeign.length).toBe(1);
+    expect(cdp.calls.filter(([m]) => m === "DOM.resolveNode").map(([, p]) => p.executionContextId)).toEqual([8, 9]);
   });
 });

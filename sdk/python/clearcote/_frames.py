@@ -34,7 +34,7 @@ import time
 from ._forms import classify_field, formatted_equal, plan_select
 from ._hzoptions import _CALLER
 from ._isolated import (
-    DESCRIBE, FORM_CONTROL, HIT_IN_BOX, SCROLL_BY, VIEWPORT, _call_params, _node_at_params, _parents, _value, async_world_for,
+    DESCRIBE, FORM_CONTROL, HIT_IN_BOX, SCROLL_BY, VIEWPORT, _Stamp, _call_params, _node_at_params, _parents, _value, async_world_for,
     world_for,
 )
 
@@ -159,7 +159,7 @@ class FrameWorlds:
             c = (r or {}).get("executionContextId")
             if c is None:
                 return None
-            self.ctx[fid] = c
+            c = self.ctx[fid] = (c, _Stamp())   # the stamp proves the id is still this world
         return c
 
     def call(self, fid, nid, fn, arg=None):
@@ -168,15 +168,19 @@ class FrameWorlds:
             c = self._context(fid)
             if c is None:
                 return None
-            obj = self.send("DOM.resolveNode", {"backendNodeId": nid, "executionContextId": c})
+            ctx, stamp = c
+            obj = self.send("DOM.resolveNode", {"backendNodeId": nid, "executionContextId": ctx})
             if not obj or "object" not in obj:
                 self.ctx.pop(fid, None)   # a stale world (the frame navigated): once more
                 continue
             oid = obj["object"]["objectId"]
             try:
-                return _value(self.send("Runtime.callFunctionOn", _call_params(oid, fn, arg)))
+                result = self.send("Runtime.callFunctionOn", _call_params(oid, stamp.function(fn), arg))
             finally:
                 self.send("Runtime.releaseObject", {"objectId": oid})
+            if not stamp.settle(result):
+                return _value(result)
+            self.ctx.pop(fid, None)       # the id named another context: once more
         return None
 
     def hit(self, x, y):
@@ -564,7 +568,7 @@ class AsyncFrameWorlds:
             c = (r or {}).get("executionContextId")
             if c is None:
                 return None
-            self.ctx[fid] = c
+            c = self.ctx[fid] = (c, _Stamp())   # the stamp proves the id is still this world
         return c
 
     async def call(self, fid, nid, fn, arg=None):
@@ -572,15 +576,19 @@ class AsyncFrameWorlds:
             c = await self._context(fid)
             if c is None:
                 return None
-            obj = await self.send("DOM.resolveNode", {"backendNodeId": nid, "executionContextId": c})
+            ctx, stamp = c
+            obj = await self.send("DOM.resolveNode", {"backendNodeId": nid, "executionContextId": ctx})
             if not obj or "object" not in obj:
                 self.ctx.pop(fid, None)
                 continue
             oid = obj["object"]["objectId"]
             try:
-                return _value(await self.send("Runtime.callFunctionOn", _call_params(oid, fn, arg)))
+                result = await self.send("Runtime.callFunctionOn", _call_params(oid, stamp.function(fn), arg))
             finally:
                 await self.send("Runtime.releaseObject", {"objectId": oid})
+            if not stamp.settle(result):
+                return _value(result)
+            self.ctx.pop(fid, None)
         return None
 
     async def hit(self, x, y):

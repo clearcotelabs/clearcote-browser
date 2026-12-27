@@ -63,7 +63,8 @@ public class ChallengeTests
         Assert.Equal(new[] { "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate" },
             cdp.Calls.Select(c => c.Method).ToArray());
         var ev = cdp.Calls[2].Args!;
-        Assert.Equal($"({fn})(\"h1\")", ev["expression"]);
+        Assert.Equal($"({fn})(\"h1\")", WorldStamp.Unstamped((string)ev["expression"]));
+        Assert.Matches("^\\(\\(sel\\) => .*\\)\\(\\(globalThis\\[\"__cc[0-9a-f]{16}\"\\]=1,\"h1\"\\)\\)$", (string)ev["expression"]);
         Assert.Equal(8, ev["contextId"]);
         Assert.Equal(true, ev["returnByValue"]);
         Assert.Equal(true, ev["awaitPromise"]);

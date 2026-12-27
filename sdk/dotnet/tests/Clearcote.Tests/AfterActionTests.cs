@@ -29,7 +29,7 @@ public class AfterActionTests
         {
             if (method?.Name != "SendAsync") return Task.CompletedTask;
             var name = (string)args![0]!;
-            var expr = (args.Length > 1 ? args[1] as Dictionary<string, object> : null)?.GetValueOrDefault("expression") as string;
+            var expr = (args.Length > 1 ? args[1] as Dictionary<string, object> : null)?.GetValueOrDefault("expression") is string stamped ? WorldStamp.Unstamped(stamped) : null;
             string json = name switch
             {
                 "Page.getFrameTree" => "{\"frameTree\":{\"frame\":{\"id\":\"MAIN\"}}}",
