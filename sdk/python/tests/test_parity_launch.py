@@ -22,6 +22,7 @@ from clearcote._launchopts import (
     serve_infobar_args,
     x_display_available,
     serve_needs_no_sandbox,
+    serve_sandbox_retry,
 )
 from clearcote.download import pro_download_url, resolve_release_channel
 
@@ -397,6 +398,24 @@ def test_serve_needs_no_sandbox():
     assert serve_needs_no_sandbox("win32", None, []) is False
 
 
+SUID_ABORT = ("[61:61:FATAL:setuid_sandbox_host.cc(166)] The SUID sandbox helper binary was found, but is not "
+              "configured correctly. Rather than run without sandboxing I'm aborting now.")
+
+
+def test_serve_sandbox_retry():
+    # A normal user whose sandbox cannot start (Docker's default seccomp profile, user namespaces off).
+    assert serve_sandbox_retry("linux", [], SUID_ABORT) is True
+    assert serve_sandbox_retry("linux", [], "No usable sandbox! Update your kernel") is True
+    assert serve_sandbox_retry("linux", [], "Failed to move to new namespace: errno = 1") is True
+    # Anything else that kills the browser is reported, not retried.
+    assert serve_sandbox_retry("linux", [], "error while loading shared libraries: libnss3.so") is False
+    assert serve_sandbox_retry("linux", [], "") is False
+    # The caller's own --no-sandbox, and other systems, never retry.
+    assert serve_sandbox_retry("linux", ["--no-sandbox"], SUID_ABORT) is False
+    assert serve_sandbox_retry("win32", [], SUID_ABORT) is False
+    assert serve_sandbox_retry("darwin", [], SUID_ABORT) is False
+
+
 # -- serve: the "unsupported command-line flag" infobar ------------------------------------------
 
 def test_serve_infobar_args_headless_always_disables_infobars_once():
@@ -470,6 +489,87 @@ def test_serve_headed_puts_test_type_on_the_command_line_only_with_no_sandbox(se
     assert line.count("--test-type") == (1 if as_root else 0), line
     assert "--disable-infobars" not in line, line
     assert served_line(headless=False, args=["--no-sandbox"]).count("--test-type") == 1
+
+
+@pytest.fixture
+def served_attempts(monkeypatch, tmp_path):
+    """serve() against stand-in browsers that each exit at once with the given stderr (None: one that
+    runs and answers on its CDP endpoint). Returns run(*behaviours) -> (spawned command lines, error)."""
+    import io as _io
+    import clearcote._geometry as _geometry
+    import clearcote._launchopts as _launchopts
+    import clearcote._serve as _serve
+    home = tmp_path / "home"
+    home.mkdir()
+    for k in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(k, str(home))
+    for k in ("CLEARCOTE_LICENSE_KEY", "CLEARCOTE_BINARY"):
+        monkeypatch.delenv(k, raising=False)
+    exe = fake_engine(tmp_path, NEW)
+    monkeypatch.setattr(clearcote, "_resolve_binary", lambda *a, **k: exe)
+    monkeypatch.setattr(clearcote, "_guard", lambda exe: None)
+    monkeypatch.setattr(_geometry, "fit_served_window", lambda *a, **k: None)
+    monkeypatch.setattr(_serve.urllib.request, "urlopen", lambda *a, **k: None)  # a running browser answers
+    # A normal user on a Linux host, whatever runs the suite.
+    monkeypatch.setattr(_launchopts, "serve_needs_no_sandbox", lambda *a, **k: False)
+    real_retry = _launchopts.serve_sandbox_retry
+    monkeypatch.setattr(_launchopts, "serve_sandbox_retry", lambda _p, args, tail: real_retry("linux", args, tail))
+    lines, plan = [], []
+
+    class Proc:
+        pid = 4242
+
+        def __init__(self, cmd, **_kw):
+            browser = any(str(c).startswith("--remote-debugging-port=") for c in cmd)
+            if browser:  # serve() also runs the binary for probes: only the browser starts are scripted
+                lines.append(cmd)
+            self._stderr = plan.pop(0) if browser else None
+            self.returncode = None if self._stderr is None else 1
+            self.stderr = _io.BytesIO((self._stderr or "").encode())
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(_serve.subprocess, "Popen", Proc)
+
+    def run(*behaviours):
+        plan[:] = list(behaviours)
+        try:
+            clearcote.serve(quiet=True, user_data_dir=str(tmp_path / "udd"), ready_timeout=5).close()
+            return lines, None
+        except RuntimeError as exc:
+            return lines, str(exc)
+    return run
+
+
+def test_serve_retries_without_the_sandbox_when_it_cannot_start(served_attempts):
+    lines, error = served_attempts(SUID_ABORT, None)
+    assert error is None
+    assert len(lines) == 2
+    assert "--no-sandbox" not in lines[0] and lines[1].count("--no-sandbox") == 1
+    # Headless: the infobar switch stays exactly once on the second command line too.
+    assert lines[1].count("--disable-infobars") == 1
+
+
+def test_serve_reports_the_browser_exit_instead_of_a_timeout(served_attempts):
+    lines, error = served_attempts("chrome: error while loading shared libraries: libnss3.so")
+    assert len(lines) == 1  # not a sandbox failure: no second start
+    assert "exited with code 1" in error and "libnss3.so" in error and "did not come up" not in error
+
+
+def test_serve_gives_up_when_the_retry_fails_too(served_attempts):
+    lines, error = served_attempts(SUID_ABORT, "Trace/breakpoint trap")
+    assert len(lines) == 2
+    assert "exited with code 1" in error and "Trace/breakpoint trap" in error
 
 
 # -- end to end through _prepare (the real arg assembly both launch paths and serve use) ----------

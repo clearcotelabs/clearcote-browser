@@ -37,7 +37,9 @@ from ._autofillpref import apply_autofill_prefs
 from . import _persona  # r51+: server-side personas (the signed persona token)
 from . import _personaenv
 import sys
+import collections
 import tempfile
+import threading
 import time
 import urllib.request
 
@@ -48,6 +50,39 @@ def _free_port() -> int:
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+class _StderrTail:
+    """The last lines a served browser wrote to stderr, read on a daemon thread so the pipe never
+    fills up and stalls the browser. Memory stays bounded however long the browser runs."""
+
+    def __init__(self, stream, lines=40):
+        self._lines = collections.deque(maxlen=lines)
+        self._thread = None
+        if stream is not None:
+            self._thread = threading.Thread(target=self._read, args=(stream,), daemon=True)
+            self._thread.start()
+
+    def _read(self, stream):
+        try:
+            for raw in iter(stream.readline, b""):
+                self._lines.append(raw.decode("utf-8", "replace").rstrip()[:400])
+        except Exception:  # noqa: BLE001 -- the pipe closed under us: nothing more to read
+            pass
+
+    def text(self, wait=2.0):
+        """The kept lines; waits up to ``wait`` seconds for a browser that exited to finish writing."""
+        if self._thread is not None:
+            self._thread.join(wait)
+        return "\n".join(line for line in self._lines if line)
+
+
+def _exit_message(proc, host, port, tail):
+    """Why a served browser died before its CDP endpoint came up, with its own last words."""
+    last = tail.splitlines()[-8:]
+    msg = "clearcote serve: the browser exited with code %s before its CDP endpoint at http://%s:%d came up" % (
+        proc.returncode, host, port)
+    return msg + (":\n  " + "\n  ".join(last) if last else " (it printed nothing)")
 
 
 #: Seconds close() gives the browser to exit after SIGTERM before it kills it.
@@ -209,7 +244,7 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
     from . import _acquire_lease_from_kwargs, _prepare_or_release, _win_av_retry
     from ._fonts import check_font_dirs, linux_font_env, linux_locale_env
     from ._geometry import fit_served_window, served_geometry, validate_window_size
-    from ._launchopts import serve_infobar_args, serve_needs_no_sandbox
+    from ._launchopts import serve_infobar_args, serve_needs_no_sandbox, serve_sandbox_retry
     from ._shaderdialect import resolve_shader_dialect, shader_dialect_env
     from ._warnings import emit_warnings, serve_exposure_warnings
     from ._childenv import check_env_options, serve_base_env
@@ -268,18 +303,24 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
     prox = pw_kwargs.get("proxy")
     if isinstance(prox, dict) and prox.get("server"):
         cdp.append("--proxy-server=%s" % prox["server"])
-    # Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself, so
-    # Playwright's own --no-sandbox is missing: `clearcote serve` in a root container just timed out.
-    if serve_needs_no_sandbox(sys.platform, getattr(os, "getuid", lambda: None)(), args):
-        cdp.append("--no-sandbox")
-    # ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
-    cdp.extend(serve_infobar_args(headless, args + cdp))
     # Headless geometry for a raw endpoint: the display and window are set browser-wide, since no
     # client's context options or CDP overrides would reach every page (see _geometry).
     geometry = served_geometry(args, _seed, light_stealth=light_stealth, headless=headless, exe=exe,
                                window_size=window_size)
-    if geometry:
-        cdp.extend(geometry["args"])
+
+    def finish_cdp(no_sandbox):
+        c = cdp + (["--no-sandbox"] if no_sandbox else [])
+        # ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
+        c.extend(serve_infobar_args(headless, args + c))
+        if geometry:
+            c.extend(geometry["args"])
+        return c
+
+    # Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself, so
+    # Playwright's own --no-sandbox is missing: `clearcote serve` in a root container just timed out.
+    as_root = serve_needs_no_sandbox(sys.platform, getattr(os, "getuid", lambda: None)(), args)
+    cdp_retry = None if as_root else finish_cdp(True)  # a normal user whose sandbox fails: see below
+    cdp = finish_cdp(as_root)
 
     launch_token = lease.bind_launch() if lease else None  # (file, release) or None; r23+ opt-in
     # The caller's env= last of the base, the SDK's own variables after it (it needs them to launch).
@@ -301,28 +342,41 @@ def _serve_now(port=None, host="127.0.0.1", allow_origins=None, user_data_dir=No
     # ("spawn UNKNOWN"), same as launch(): warm + back off + retry, then recover from a fresh copy.
     args, env = _persona.apply(exe, args, env, lease, quiet=quiet)  # r51+: the signed persona token (server-side personas)
     args, env = _personaenv.apply(exe, args, env, persona_env)  # persona off the browser's argv (1021)
-    proc = _win_av_retry(
-        lambda e: subprocess.Popen([e] + args + cdp, env=env,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-        exe)
+    def start(switches):
+        p = _win_av_retry(
+            lambda e: subprocess.Popen([e] + args + switches, env=env,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE),
+            exe)
+        tail = _StderrTail(getattr(p, "stderr", None))
+        deadline = time.time() + ready_timeout
+        while time.time() < deadline:
+            if p.poll() is not None:
+                return p, tail, False
+            try:
+                urllib.request.urlopen("http://%s:%d/json/version" % (host, port), timeout=1)
+                return p, tail, True
+            except Exception:
+                time.sleep(0.25)
+        return p, tail, False
 
-    deadline = time.time() + ready_timeout
-    ready = False
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            break
-        try:
-            urllib.request.urlopen("http://%s:%d/json/version" % (host, port), timeout=1)
-            ready = True
-            break
-        except Exception:
-            time.sleep(0.25)
+    proc, tail, ready = start(cdp)
+    if not ready and proc.poll() is not None and cdp_retry is not None \
+            and serve_sandbox_retry(sys.platform, args, tail.text()):
+        # A normal user where Chromium's sandbox cannot start (a container under Docker's default
+        # seccomp profile, a host with user namespaces off): it aborted at once. Once more without it.
+        if not quiet:
+            sys.stderr.write(
+                "[clearcote] warning: Chromium's sandbox cannot start on this host (no user namespaces, and "
+                "the setuid helper is not root-owned); starting the browser again with --no-sandbox.\n")
+            sys.stderr.flush()
+        proc, tail, ready = start(cdp_retry)
     srv = Server(proc, host, port, user_data_dir, own_udd, lease=lease, launch_token=launch_token)
     if not ready:
+        exited = proc.poll() is not None
+        message = _exit_message(proc, host, port, tail.text()) if exited else (
+            "clearcote serve: CDP endpoint at http://%s:%d did not come up within %.0fs" % (host, port, ready_timeout))
         srv.close()  # the browser, the licence slot, the run-token file and the temp directories
-        raise RuntimeError(
-            "clearcote serve: CDP endpoint at http://%s:%d did not come up within %.0fs"
-            % (host, port, ready_timeout))
+        raise RuntimeError(message)
     atexit.register(srv.close)
     # Before any client attaches: the window onto the work area (and, under a persona, the headless
     # display onto the persona's). Its own connection, closed again; never fails the launch.

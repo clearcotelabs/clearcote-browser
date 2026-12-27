@@ -576,22 +576,31 @@ public static partial class Clearcote
         // win, and one still carrying user:pass@ is rejected by Chromium's parser: every request
         // then fails with ERR_NO_SUPPORTED_PROXIES (measured on r27, Node serve()).
         if (!string.IsNullOrEmpty(proxy?.Server)) cdpArgs.Add($"--proxy-server={proxy!.Server}");
-        // Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself,
-        // so Playwright's own --no-sandbox is missing: serve in a root container just timed out.
-        if (LaunchOpts.ServeNeedsNoSandbox(Native.OsTag, LaunchOpts.EffectiveUid(), engineArgs)) cdpArgs.Add("--no-sandbox");
-        // ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
-        cdpArgs.AddRange(LaunchOpts.ServeInfobarArgs(options.Headless != false, engineArgs.Concat(cdpArgs)));
         // Headless geometry for a raw endpoint: the display and window are set browser-wide, since no
         // client's context options or CDP overrides would reach every page (see Geometry).
         var geometry = Geometry.ServedGeometry(engineArgs, options.Fingerprint, options.LightStealth == true,
             headless: options.Headless != false, exe: exe, windowSize: options.WindowSize);
-        if (geometry is not null) cdpArgs.AddRange(geometry.Args);
 
         var licVersion = options.Version ?? Environment.GetEnvironmentVariable("CLEARCOTE_BROWSER_VERSION");
         // Offline mode: no licence key in play, so nothing below reaches the network (Offline.cs).
         var licKey = Offline.OfflineKeyPath(options.OfflineKey) is null ? License.ResolveLicenseKey(options.LicenseKey) : null;
         // Widevine: as LaunchAsync (on by default for a licensed launch on an r32+ engine, opt-in otherwise).
-        cdpArgs.AddRange(await Widevine.LaunchArgsAsync(exe, options.Widevine, licKey is not null, options.Args, options.Quiet).ConfigureAwait(false));
+        var widevine = (await Widevine.LaunchArgsAsync(exe, options.Widevine, licKey is not null, options.Args, options.Quiet).ConfigureAwait(false)).ToList();
+        List<string> FinishCdp(bool noSandbox)
+        {
+            var c = new List<string>(cdpArgs);
+            if (noSandbox) c.Add("--no-sandbox");
+            // ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
+            c.AddRange(LaunchOpts.ServeInfobarArgs(options.Headless != false, engineArgs.Concat(c)));
+            if (geometry is not null) c.AddRange(geometry.Args);
+            c.AddRange(widevine);
+            return c;
+        }
+        // Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself,
+        // so Playwright's own --no-sandbox is missing: serve in a root container just timed out.
+        var asRoot = LaunchOpts.ServeNeedsNoSandbox(Native.OsTag, LaunchOpts.EffectiveUid(), engineArgs);
+        var retryArgs = asRoot ? null : FinishCdp(true);  // a normal user whose sandbox fails: see below
+        var firstArgs = FinishCdp(asRoot);
         var lease = await License.AcquireLeaseAsync(
             new LicenseOptions { LicenseKey = options.LicenseKey, LicenseApiBase = options.LicenseApiBase, LicenseThroughProxy = options.LicenseThroughProxy, OfflineKey = options.OfflineKey },
             Version, options.Quiet,   // sdk_version = the SDK PACKAGE version
@@ -607,46 +616,64 @@ public static partial class Clearcote
             options.LicenseThroughProxy == true ? ProxySpec.From(options.Proxy) : null, runTokenFile: launchToken?.File, quiet: options.Quiet).ConfigureAwait(false);
         var persona = PersonaEnv.Plan(exe, personaLaunch.Args, options.PersonaEnv);
 
-        var proc = await License.ReleaseLeaseOnFailureAsync(lease, () => WinLaunch.WinAvRetryAsync(exePath =>
+        async Task<(Process Proc, ServeStderrTail Tail, bool Ready)> StartAsync(List<string> switches)
         {
-            var psi = new ProcessStartInfo(exePath) { UseShellExecute = false };
-            foreach (var a in persona.Args.Concat(cdpArgs)) psi.ArgumentList.Add(a);
-            if (persona.Payload is not null) psi.Environment[PersonaEnv.EnvVar] = persona.Payload;
-            foreach (var kv in personaLaunch.Vars) psi.Environment[kv.Key] = kv.Value;
-            if (lease is not null) psi.Environment[License.RunTokenEnv] = lease.Token;
-            if (launchToken is not null) psi.Environment[License.RunTokenFileEnv] = launchToken.File;
-            // serve() starts the engine itself, so the child inherits this process's environment;
-            // only the one variable needs setting.
-            var dialect = ShaderDialect.Resolve(options.ShaderDialect, engineArgs);
-            if (dialect is not null && (options.ShaderDialect is not null || !psi.Environment.ContainsKey(ShaderDialect.EnvVar)))
-                psi.Environment[ShaderDialect.EnvVar] = dialect;
-            // Linux: the UI locale from --lang (engines before 153 r29 read it only from the env).
-            var language = Languages.LinuxLanguageEnv(engineArgs);
-            if (language is not null) psi.Environment["LANGUAGE"] = language;
-            // Linux: FONTCONFIG_FILE -> the bundled metric-compatible clones (+ FontDirs).
-            var fontConfig = Fonts.LinuxFontConfig(exe, fontDirs, args: engineArgs);
-            if (fontConfig is not null) psi.Environment["FONTCONFIG_FILE"] = fontConfig;
-            var p = Process.Start(psi) ?? throw new Exception("clearcote serve: failed to start the engine process.");
-            return Task.FromResult(p);
-        }, exe)).ConfigureAwait(false);
+            var started = await License.ReleaseLeaseOnFailureAsync(lease, () => WinLaunch.WinAvRetryAsync(exePath =>
+            {
+                var psi = new ProcessStartInfo(exePath) { UseShellExecute = false, RedirectStandardError = true };
+                foreach (var a in persona.Args.Concat(switches)) psi.ArgumentList.Add(a);
+                if (persona.Payload is not null) psi.Environment[PersonaEnv.EnvVar] = persona.Payload;
+                foreach (var kv in personaLaunch.Vars) psi.Environment[kv.Key] = kv.Value;
+                if (lease is not null) psi.Environment[License.RunTokenEnv] = lease.Token;
+                if (launchToken is not null) psi.Environment[License.RunTokenFileEnv] = launchToken.File;
+                // serve() starts the engine itself, so the child inherits this process's environment;
+                // only the one variable needs setting.
+                var dialect = ShaderDialect.Resolve(options.ShaderDialect, engineArgs);
+                if (dialect is not null && (options.ShaderDialect is not null || !psi.Environment.ContainsKey(ShaderDialect.EnvVar)))
+                    psi.Environment[ShaderDialect.EnvVar] = dialect;
+                // Linux: the UI locale from --lang (engines before 153 r29 read it only from the env).
+                var language = Languages.LinuxLanguageEnv(engineArgs);
+                if (language is not null) psi.Environment["LANGUAGE"] = language;
+                // Linux: FONTCONFIG_FILE -> the bundled metric-compatible clones (+ FontDirs).
+                var fontConfig = Fonts.LinuxFontConfig(exe, fontDirs, args: engineArgs);
+                if (fontConfig is not null) psi.Environment["FONTCONFIG_FILE"] = fontConfig;
+                var p = Process.Start(psi) ?? throw new Exception("clearcote serve: failed to start the engine process.");
+                return Task.FromResult(p);
+            }, exe)).ConfigureAwait(false);
+            var startedTail = new ServeStderrTail(started);
 
-        // Readiness poll — wait for the CDP endpoint to answer /json/version.
-        var deadline = DateTime.UtcNow.AddMilliseconds(options.ReadyTimeoutMs);
-        var ready = false;
-        using (var probe = SdkHttp.Create())
-        {
+            // Readiness poll — wait for the CDP endpoint to answer /json/version.
+            var deadline = DateTime.UtcNow.AddMilliseconds(options.ReadyTimeoutMs);
+            using var probe = SdkHttp.Create();
             while (DateTime.UtcNow < deadline)
             {
-                if (proc.HasExited) break;
-                try { using var _ = await probe.GetAsync($"http://{host}:{port}/json/version").ConfigureAwait(false); ready = true; break; }
+                if (started.HasExited) return (started, startedTail, false);
+                try { using var _ = await probe.GetAsync($"http://{host}:{port}/json/version").ConfigureAwait(false); return (started, startedTail, true); }
                 catch { await Task.Delay(250).ConfigureAwait(false); }
             }
+            return (started, startedTail, false);
+        }
+
+        var (proc, tail, ready) = await StartAsync(firstArgs).ConfigureAwait(false);
+        if (!ready && proc.HasExited && retryArgs is not null
+            && LaunchOpts.ServeSandboxRetry(Native.OsTag, engineArgs, await tail.TextAsync().ConfigureAwait(false)))
+        {
+            // A normal user where Chromium's sandbox cannot start (a container under Docker's default
+            // seccomp profile, a host with user namespaces off): it aborted at once. Once more without it.
+            if (!options.Quiet)
+                Console.Error.WriteLine("[clearcote] warning: Chromium's sandbox cannot start on this host (no user namespaces, and " +
+                                        "the setuid helper is not root-owned); starting the browser again with --no-sandbox.");
+            proc.Dispose();
+            (proc, tail, ready) = await StartAsync(retryArgs).ConfigureAwait(false);
         }
         var srv = new Server(proc, host, port, userDataDir, ownUdd, lease, launchToken);
         if (!ready)
         {
+            var message = proc.HasExited
+                ? ServeStderrTail.ExitMessage(proc.ExitCode, host, port, await tail.TextAsync().ConfigureAwait(false))
+                : $"clearcote serve: CDP endpoint at http://{host}:{port} did not come up within {options.ReadyTimeoutMs}ms";
             await srv.CloseAsync().ConfigureAwait(false);  // the engine, the lease, the run-token file, the temp directories
-            throw new Exception($"clearcote serve: CDP endpoint at http://{host}:{port} did not come up within {options.ReadyTimeoutMs}ms");
+            throw new Exception(message);
         }
 
         // Before any client attaches: the window onto the work area (and, under a persona, the headless
@@ -875,6 +902,47 @@ public static partial class Clearcote
         var port = ((IPEndPoint)l.LocalEndpoint).Port;
         l.Stop();
         return port;
+    }
+}
+
+/// The last lines a served browser wrote to stderr, read as they arrive. Memory stays bounded however
+/// long the browser runs; reading the pipe also keeps it from filling up and stalling the browser.
+internal sealed class ServeStderrTail
+{
+    readonly Queue<string> _lines = new();
+    readonly TaskCompletionSource<bool> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    const int Max = 40;
+
+    public ServeStderrTail(Process process)
+    {
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) { _closed.TrySetResult(true); return; }
+            var line = e.Data.TrimEnd();
+            if (line.Length == 0) return;
+            if (line.Length > 400) line = line[..400];
+            lock (_lines)
+            {
+                _lines.Enqueue(line);
+                while (_lines.Count > Max) _lines.Dequeue();
+            }
+        };
+        process.BeginErrorReadLine();
+    }
+
+    /// The kept lines; waits up to waitMs for a browser that exited to finish writing.
+    public async Task<string> TextAsync(int waitMs = 2000)
+    {
+        await Task.WhenAny(_closed.Task, Task.Delay(waitMs)).ConfigureAwait(false);
+        lock (_lines) return string.Join("\n", _lines);
+    }
+
+    /// Why a served browser died before its CDP endpoint came up, with its own last words.
+    public static string ExitMessage(int exitCode, string host, int port, string tail)
+    {
+        var last = tail.Split('\n', StringSplitOptions.RemoveEmptyEntries).TakeLast(8).ToArray();
+        var msg = $"clearcote serve: the browser exited with code {exitCode} before its CDP endpoint at http://{host}:{port} came up";
+        return msg + (last.Length > 0 ? ":\n  " + string.Join("\n  ", last) : " (it printed nothing)");
     }
 }
 

@@ -1670,6 +1670,75 @@ export function serveNeedsNoSandbox(platform: string, uid: number | undefined, a
   return platform === "linux" && uid === 0 && !args.includes("--no-sandbox");
 }
 
+/** What Chromium prints when its Linux sandbox cannot start: the setuid helper is not root-owned 4755
+ * ("The SUID sandbox helper binary was found, but is not configured correctly"), there is no sandbox at
+ * all ("No usable sandbox!"), or the namespace sandbox was refused ("Failed to move to new namespace"). */
+const SANDBOX_FAILURE = /sandbox|namespace/i;
+
+/**
+ * True when a served browser that EXITED before its CDP endpoint came up should get one more start with
+ * --no-sandbox: Linux, the caller did not pass --no-sandbox, and the browser's last output names
+ * Chromium's sandbox.
+ *
+ * serveNeedsNoSandbox covers root. A normal user hits the same wall where the namespace sandbox cannot
+ * start and the setuid helper next to a user-space download is not root-owned 4755: in Docker under the
+ * default seccomp profile (the Hermes Agent image runs as user `hermes`), or on a host with unprivileged
+ * user namespaces switched off (Ubuntu 24's AppArmor rule). Chromium aborts at once, and serve() used to
+ * report a timeout. Only a failed start is retried, so a host where the sandbox works keeps it, Clearcote's
+ * own Docker image with its seccomp profile among them.
+ */
+export function serveSandboxRetry(platform: string, args: string[], stderrTail: string): boolean {
+  return platform === "linux" && !args.includes("--no-sandbox") && SANDBOX_FAILURE.test(stderrTail);
+}
+
+/** The last lines a served browser wrote to stderr, kept as they arrive. Memory stays bounded however
+ * long the browser runs; reading the pipe also keeps it from filling up and stalling the browser. */
+class StderrTail {
+  private readonly lines: string[] = [];
+  private partial = "";
+  private readonly closed: Promise<void>;
+
+  constructor(stream: NodeJS.ReadableStream | null | undefined, private readonly max = 40) {
+    if (!stream) {
+      this.closed = Promise.resolve();
+      return;
+    }
+    stream.setEncoding?.("utf8");
+    stream.on("data", (chunk: string | Buffer) => {
+      const parts = (this.partial + String(chunk)).split(/\r?\n/);
+      this.partial = parts.pop() ?? "";
+      for (const line of parts) this.push(line);
+    });
+    this.closed = new Promise<void>((resolve) => {
+      stream.once("close", () => resolve());
+      stream.once("end", () => resolve());
+      stream.once("error", () => resolve());
+    });
+  }
+
+  private push(line: string): void {
+    const kept = line.trimEnd().slice(0, 400);
+    if (!kept) return;
+    this.lines.push(kept);
+    if (this.lines.length > this.max) this.lines.shift();
+  }
+
+  /** The kept lines; waits up to `waitMs` for a browser that exited to finish writing. */
+  async text(waitMs = 2000): Promise<string> {
+    await Promise.race([this.closed, new Promise((r) => setTimeout(r, waitMs).unref?.())]);
+    if (this.partial) { this.push(this.partial); this.partial = ""; }
+    return this.lines.join("\n");
+  }
+}
+
+/** Why a served browser died before its CDP endpoint came up, with its own last words. */
+function serveExitMessage(proc: ChildProcess, host: string, port: number, tail: string): string {
+  const last = tail.split("\n").filter(Boolean).slice(-8);
+  const code = proc.exitCode ?? proc.signalCode;
+  const msg = `clearcote serve: the browser exited with code ${code} before its CDP endpoint at http://${host}:${port} came up`;
+  return msg + (last.length ? `:\n  ${last.join("\n  ")}` : " (it printed nothing)");
+}
+
 /**
  * The switch that keeps the engine's "unsupported command-line flag" warning bar off a served browser.
  * Any flag on Chromium's list raises it, --no-sandbox among them (which serve adds as root on Linux),
@@ -1838,16 +1907,22 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   // and one still carrying user:pass@ is rejected by Chromium's parser — every request then failed
   // with ERR_NO_SUPPORTED_PROXIES (measured on r27).
   if (passProxy?.server) cdpArgs.push(`--proxy-server=${passProxy.server}`);
-  // Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself, so
-  // Playwright's own --no-sandbox is missing: `clearcote serve` in a root container just timed out.
-  if (serveNeedsNoSandbox(process.platform, process.getuid?.(), engineArgs)) cdpArgs.push("--no-sandbox");
-  // ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
-  cdpArgs.push(...serveInfobarArgs(headless, [...engineArgs, ...cdpArgs]));
   // Headless geometry for a raw endpoint: the display and window are set browser-wide, since no
   // client's context options or CDP overrides would reach every page (see ./geometry.ts).
   const geometry = servedGeometry(engineArgs, fingerprint, headless, exe, windowSize);
-  if (geometry) cdpArgs.push(...geometry.args);
-  cdpArgs.push(...widevineCdm);
+  const finishCdp = (noSandbox: boolean): string[] => {
+    const c = [...cdpArgs, ...(noSandbox ? ["--no-sandbox"] : [])];
+    // ...and the warning bar that flag (or any of the caller's on Chromium's list) puts on the first tab.
+    c.push(...serveInfobarArgs(headless, [...engineArgs, ...c]));
+    if (geometry) c.push(...geometry.args);
+    c.push(...widevineCdm);
+    return c;
+  };
+  // Chromium refuses to start as root without --no-sandbox, and serve spawns the binary itself, so
+  // Playwright's own --no-sandbox is missing: `clearcote serve` in a root container just timed out.
+  const asRoot = serveNeedsNoSandbox(process.platform, process.getuid?.(), engineArgs);
+  const retryArgs = asRoot ? null : finishCdp(true);  // a normal user whose sandbox fails: see below
+  const firstArgs = finishCdp(asRoot);
 
   // License (opt-in): check out a concurrency slot + inject CLEARCOTE_RUN_TOKEN. Inert in free mode.
   // licenseFallback: false -> a lease only for a key passed in (acquireLease reads no environment then).
@@ -1868,34 +1943,50 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   // r51+ persona token; `env` so a caller's own CLEARCOTE_RUN_TOKEN (the hosted gateway) counts as the lease.
   const personaLaunch = await preparePersonaLaunch(exe, engineArgs, lease, licenseThroughProxy ? proxyOpt : undefined, { env, quiet });
   const persona = applyPersonaEnv(exe, personaLaunch.args, personaLaunch.env(env), personaEnv);  // persona off the browser's argv (1021)
-  const proc = await releaseLeaseOnFailure(lease, () => winAvRetry(
-    (exePath) => new Promise<ChildProcess>((resolve, reject) => {
-      let settled = false;
-      const p = spawn(exePath, [...persona.args, ...cdpArgs], { env: persona.env, stdio: "ignore" });
-      p.once("error", (err) => { if (!settled) { settled = true; reject(err); } });
-      p.once("spawn", () => { if (!settled) { settled = true; resolve(p); } });
-    }),
-    exe,
-  ), launchToken);
-
-  const deadline = Date.now() + readyTimeoutMs;
-  let ready = false;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) break;
-    try {
-      await fetch(`http://${host}:${resolvedPort}/json/version`);
-      ready = true;
-      break;
-    } catch {
-      /* not up yet */
+  const exited = (p: ChildProcess) => p.exitCode != null || p.signalCode != null;  // a stand-in may lack signalCode
+  const start = async (switches: string[]) => {
+    const p = await releaseLeaseOnFailure(lease, () => winAvRetry(
+      (exePath) => new Promise<ChildProcess>((resolve, reject) => {
+        let settled = false;
+        const c = spawn(exePath, [...persona.args, ...switches], { env: persona.env, stdio: ["ignore", "ignore", "pipe"] });
+        c.once("error", (err) => { if (!settled) { settled = true; reject(err); } });
+        c.once("spawn", () => { if (!settled) { settled = true; resolve(c); } });
+      }),
+      exe,
+    ), launchToken);
+    const tail = new StderrTail(p.stderr);
+    const deadline = Date.now() + readyTimeoutMs;
+    while (Date.now() < deadline) {
+      if (exited(p)) return { proc: p, tail, ready: false };
+      try {
+        await fetch(`http://${host}:${resolvedPort}/json/version`);
+        return { proc: p, tail, ready: true };
+      } catch {
+        /* not up yet */
+      }
+      await new Promise((r) => setTimeout(r, 250));
     }
-    await new Promise((r) => setTimeout(r, 250));
+    return { proc: p, tail, ready: false };
+  };
+
+  let { proc, tail, ready } = await start(firstArgs);
+  if (!ready && exited(proc) && retryArgs && serveSandboxRetry(process.platform, engineArgs, await tail.text())) {
+    // A normal user where Chromium's sandbox cannot start (a container under Docker's default seccomp
+    // profile, a host with user namespaces off): it aborted at once. Once more without it.
+    if (!quiet) {
+      process.stderr.write(
+        "[clearcote] warning: Chromium's sandbox cannot start on this host (no user namespaces, and the " +
+        "setuid helper is not root-owned); starting the browser again with --no-sandbox.\n");
+    }
+    ({ proc, tail, ready } = await start(retryArgs));
   }
   const srv = new Server(proc, host, resolvedPort, userDataDir, ownUdd, lease, launchToken);
   if (!ready) {
+    const message = exited(proc)
+      ? serveExitMessage(proc, host, resolvedPort, await tail.text())
+      : `clearcote serve: CDP endpoint at http://${host}:${resolvedPort} did not come up within ${readyTimeoutMs}ms`;
     await srv.close();
-    throw new Error(
-      `clearcote serve: CDP endpoint at http://${host}:${resolvedPort} did not come up within ${readyTimeoutMs}ms`);
+    throw new Error(message);
   }
   // Before any client attaches: the window onto the work area (and, under a persona, the headless
   // display onto the persona's). Its own connection, closed again; never fails the launch. A caller's

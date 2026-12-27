@@ -323,6 +323,19 @@ describe("serve as root", () => {
     expect(serveNeedsNoSandbox("linux", 0, ["--no-sandbox"])).toBe(false);
     expect(serveNeedsNoSandbox("win32", undefined, [])).toBe(false);
   });
+
+  it("starts once more without the sandbox only when Linux says the sandbox failed", async () => {
+    const { serveSandboxRetry } = await import("../src/index.js");
+    const suid = "The SUID sandbox helper binary was found, but is not configured correctly.";
+    expect(serveSandboxRetry("linux", [], suid)).toBe(true);
+    expect(serveSandboxRetry("linux", [], "No usable sandbox! Update your kernel")).toBe(true);
+    expect(serveSandboxRetry("linux", [], "Failed to move to new namespace: errno = 1")).toBe(true);
+    expect(serveSandboxRetry("linux", [], "error while loading shared libraries: libnss3.so")).toBe(false);
+    expect(serveSandboxRetry("linux", [], "")).toBe(false);
+    expect(serveSandboxRetry("linux", ["--no-sandbox"], suid)).toBe(false);
+    expect(serveSandboxRetry("win32", [], suid)).toBe(false);
+    expect(serveSandboxRetry("darwin", [], suid)).toBe(false);
+  });
 });
 
 describe("serve: the unsupported-flag infobar", () => {
