@@ -1,6 +1,6 @@
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
-@@ -87,6 +87,7 @@
+@@ -78,6 +78,7 @@
  #include "content/public/common/content_constants.h"
  #include "content/public/common/content_paths.h"
  #include "content/public/common/content_switches.h"
@@ -8,9 +8,9 @@
  #include "content/public/common/main_function_params.h"
  #include "content/public/common/profiling.h"
  #include "content/public/common/url_constants.h"
-@@ -1088,6 +1089,28 @@
-   // The DevTools remote debugging pipe file descriptors need to be checked
-   // before any other files are opened, see https://crbug.com/40259890.
+@@ -1230,6 +1231,28 @@
+ 
+ #if !defined(BUILDING_CHROME_RENDERER)
    const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
 +
 +  // clearcote: the in-browser AI agent (--agent-llm-url) drives Chrome's Actor framework, which
@@ -35,11 +35,11 @@
 +    }
 +  }
  #if BUILDFLAG(IS_WIN)
-   const bool pipes_are_specified_explicitly =
-       command_line.HasSwitch(::switches::kRemoteDebuggingIoPipes);
+   if (is_browser) {
+     CHECK(!command_line.HasSwitch(switches::kChildModuleVersion));
 --- a/chrome/browser/actor/actor_keyed_service_factory.cc
 +++ b/chrome/browser/actor/actor_keyed_service_factory.cc
-@@ -29,8 +29,11 @@
+@@ -30,8 +30,11 @@
  
  ActorKeyedServiceFactory::ActorKeyedServiceFactory(
      base::PassKey<ActorKeyedServiceFactory>)
@@ -50,8 +50,8 @@
 -                                 ProfileSelections::BuildForRegularProfile()) {
 +                                 ProfileSelections::BuildForRegularAndIncognito()) {
    DependsOn(IdentityManagerFactory::GetInstance());
- }
- 
+   DependsOn(origin_gating::OriginGatingServiceFactory::GetInstance());
+   DependsOn(
 --- /dev/null
 +++ b/chrome/browser/ai_agent/BUILD.gn
 @@ -0,0 +1,42 @@
@@ -99,7 +99,7 @@
 +}
 --- /dev/null
 +++ b/chrome/browser/ai_agent/agent_controller.cc
-@@ -0,0 +1,1245 @@
+@@ -0,0 +1,1247 @@
 +// Copyright 2026 The ChromiumFish Authors
 +// Use of this source code is governed by an MIT-style license.
 +
@@ -124,6 +124,7 @@
 +#include "base/strings/utf_string_conversions.h"
 +#include "base/task/single_thread_task_runner.h"
 +#include "chrome/browser/actor/actor_keyed_service.h"
++#include "chrome/browser/actor/actor_surface_handle.h"
 +#include "chrome/browser/actor/actor_task.h"
 +#include "chrome/browser/actor/actor_task_metadata.h"
 +#include "chrome/browser/actor/enterprise_policy_checker.h"
@@ -495,7 +496,7 @@
 +    *scrolled_css = dist_dip;
 +  }
 +  return std::make_unique<actor::ScrollToolRequest>(
-+      tab_handle,
++      actor::ActorSurfaceHandle::From(tab_handle),
 +      actor::PageTarget(gfx::Point(page.viewport_dip.width() / 2,
 +                                   page.viewport_dip.height() / 2)),
 +      actor::ScrollToolRequest::Direction::kDown, dist_dip);
@@ -531,7 +532,8 @@
 +      *error = "navigate requires a valid url";
 +      return nullptr;
 +    }
-+    return std::make_unique<actor::NavigateToolRequest>(tab_handle, url);
++    return std::make_unique<actor::NavigateToolRequest>(
++        actor::ActorSurfaceHandle::From(tab_handle), url);
 +  }
 +  if (verb == "type") {
 +    if (!el) {
@@ -540,7 +542,7 @@
 +    }
 +    const base::Value* enter = action.Find("enter");
 +    return std::make_unique<actor::TypeToolRequest>(
-+        tab_handle, node_target(), GetString(action, "text"),
++        actor::ActorSurfaceHandle::From(tab_handle), node_target(), GetString(action, "text"),
 +        enter && enter->is_bool() && enter->GetBool(),
 +        actor::TypeToolRequest::Mode::kReplace);
 +  }
@@ -550,7 +552,7 @@
 +      return nullptr;
 +    }
 +    return std::make_unique<actor::SelectToolRequest>(
-+        tab_handle, node_target(), GetString(action, "value"));
++        actor::ActorSurfaceHandle::From(tab_handle), node_target(), GetString(action, "value"));
 +  }
 +  if (verb == "click") {
 +    if (!el) {
@@ -558,7 +560,7 @@
 +      return nullptr;
 +    }
 +    return std::make_unique<actor::ClickToolRequest>(
-+        tab_handle, node_target(), actor::mojom::ClickType::kLeft,
++        actor::ActorSurfaceHandle::From(tab_handle), node_target(), actor::mojom::ClickType::kLeft,
 +        actor::mojom::ClickCount::kSingle);
 +  }
 +  if (verb == "scroll") {
@@ -570,7 +572,7 @@
 +                 page.viewport_dip.height() > 0 ? page.viewport_dip.height() / 2
 +                                                : 400));
 +    return std::make_unique<actor::ScrollToolRequest>(
-+        tab_handle, target, ParseDirection(GetString(action, "direction")),
++        actor::ActorSurfaceHandle::From(tab_handle), target, ParseDirection(GetString(action, "direction")),
 +        /*distance=*/600.0f);
 +  }
 +  if (verb == "wait") {
@@ -708,11 +710,11 @@
 +}
 +
 +void AgentController::OnObserved(
-+    base::expected<optimization_guide::AIPageContentResult, std::string>
-+        result) {
++    base::expected<optimization_guide::AIPageContentResult,
++                   optimization_guide::AIPageContentError> result) {
 +  LOG(ERROR) << "[ai_agent] observe_done step=" << (step_ + 1);
 +  if (!result.has_value()) {
-+    Finish(false, base::StrCat({"could not read page: ", result.error()}));
++    Finish(false, base::StrCat({"could not read page: ", result.error().message}));
 +    return;
 +  }
 +  auto page = std::make_unique<SerializedPage>(PageSerializer::Serialize(
@@ -1347,7 +1349,7 @@
 +}  // namespace ai_agent
 --- /dev/null
 +++ b/chrome/browser/ai_agent/agent_controller.h
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,184 @@
 +// Copyright 2026 The ChromiumFish Authors
 +// Use of this source code is governed by an MIT-style license.
 +//
@@ -1387,6 +1389,7 @@
 +}  // namespace content
 +
 +namespace optimization_guide {
++struct AIPageContentError;
 +struct AIPageContentResult;
 +}  // namespace optimization_guide
 +
@@ -1438,7 +1441,8 @@
 +  void OnTabAdded(actor::mojom::ActionResultPtr result);
 +  void Observe();
 +  void OnObserved(
-+      base::expected<optimization_guide::AIPageContentResult, std::string>
++      base::expected<optimization_guide::AIPageContentResult,
++                     optimization_guide::AIPageContentError>
 +          result);
 +  void Think(std::unique_ptr<SerializedPage> page);
 +  void OnThought(std::unique_ptr<SerializedPage> page, LlmResponse resp);
@@ -2364,8 +2368,8 @@
 +#endif  // CHROME_BROWSER_AI_AGENT_PAGE_SERIALIZER_H_
 --- a/chrome/browser/resources/actor_overlay/app.css
 +++ b/chrome/browser/resources/actor_overlay/app.css
-@@ -169,3 +169,42 @@
- .clicking {
+@@ -186,3 +186,42 @@
+ #magicCursor.clicking #cursorImage {
    animation: cursor-click 400ms ease-out;
  }
 +
@@ -2414,34 +2418,34 @@
  <div id="magicCursor">
    <div id="cursorImage"></div>
 +  <div id="clickRipple"></div>
- </div>
- <!--_html_template_end_-->`;
-   // clang-format on
---- a/chrome/browser/ui/BUILD.gn
-+++ b/chrome/browser/ui/BUILD.gn
-@@ -167,6 +167,7 @@
-     ":url_identity",
-     "//base",
-     "//base:i18n",
-+    "//chrome/browser/ai_agent",
-     "//base/allocator:buildflags",
-     "//build:android_buildflags",
-     "//build:branding_buildflags",
---- a/chrome/browser/ui/browser.cc
-+++ b/chrome/browser/ui/browser.cc
-@@ -39,6 +39,7 @@
- #include "chrome/browser/actor/actor_keyed_service.h"
+   ${this.cursorChipText_ ? html`
+     <div id="cursorChip">${this.cursorChipText_}</div>
+   ` : ''}
+--- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
++++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+@@ -16,6 +16,7 @@
+       "//chrome/browser:file_select_helper",
+       "//chrome/browser:repost_form_warning_controller",
+       "//chrome/browser/actor",
++      "//chrome/browser/ai_agent",
+       "//chrome/browser/background",
+       "//chrome/browser/content_settings",
+       "//chrome/browser/content_settings:content_settings_factory",
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -11,6 +11,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "chrome/app/chrome_command_ids.h"
  #include "chrome/browser/actor/actor_util.h"
- #include "chrome/browser/actor/execution_engine.h"
 +#include "chrome/browser/ai_agent/agent_controller.h"
- #include "chrome/browser/ai/ai_data_keyed_service.h"          // nogncheck
- #include "chrome/browser/ai/ai_data_keyed_service_factory.h"  // nogncheck
- #include "chrome/browser/app_mode/app_mode_utils.h"
-@@ -2623,6 +2624,20 @@
-       }).Then(std::move(callback)));
+ #include "chrome/browser/background/background_contents.h"
+ #include "chrome/browser/background/background_contents_service.h"
+ #include "chrome/browser/background/background_contents_service_factory.h"
+@@ -1504,6 +1505,20 @@
+              : std::string();
  }
  
-+void Browser::RunAgentTask(
++void BrowserWebContentsDelegate::RunAgentTask(
 +    content::WebContents* web_contents,
 +    const std::string& goal,
 +    int max_steps,
@@ -2455,15 +2459,15 @@
 +                                   plan_json, std::move(callback));
 +}
 +
- #if BUILDFLAG(ENABLE_PRINTING)
- void Browser::PrintCrossProcessSubframe(
+ void BrowserWebContentsDelegate::PrintCrossProcessSubframe(
      content::WebContents* web_contents,
---- a/chrome/browser/ui/browser.h
-+++ b/chrome/browser/ui/browser.h
-@@ -952,6 +952,16 @@
-       content::WebContents* web_contents,
-       bool include_actionable_elements,
-       base::OnceCallback<void(const std::string&)> callback) override;
+     const gfx::Rect& rect,
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
+@@ -242,6 +242,16 @@
+                                   blink::mojom::MediaStreamType type) override;
+   std::string GetTitleForMediaControls(
+       content::WebContents* web_contents) override;
 +  void RunAgentTask(
 +      content::WebContents* web_contents,
 +      const std::string& goal,
@@ -2474,9 +2478,9 @@
 +                              const std::string& final_text,
 +                              const std::string& steps_json)>
 +          callback) override;
- 
- #if BUILDFLAG(ENABLE_PRINTING)
    void PrintCrossProcessSubframe(
+       content::WebContents* web_contents,
+       const gfx::Rect& rect,
 --- /dev/null
 +++ b/content/browser/humanized_click.cc
 @@ -0,0 +1,237 @@
@@ -2719,7 +2723,7 @@
 +}  // namespace content
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -218,6 +218,7 @@
+@@ -221,6 +221,7 @@
      "hid_delegate.h",
      "histogram_fetcher.h",
      "host_zoom_map.h",
@@ -2780,8 +2784,8 @@
 +#endif  // CONTENT_PUBLIC_BROWSER_HUMANIZED_CLICK_H_
 --- a/content/public/browser/web_contents_delegate.cc
 +++ b/content/public/browser/web_contents_delegate.cc
-@@ -476,6 +476,19 @@
-   std::move(callback).Run(std::string());
+@@ -489,6 +489,19 @@
+   return false;
  }
  
 +void WebContentsDelegate::RunAgentTask(
@@ -2802,15 +2806,16 @@
    return false;
 --- a/content/public/browser/web_contents_delegate.h
 +++ b/content/public/browser/web_contents_delegate.h
-@@ -900,6 +900,22 @@
-       bool include_actionable_elements,
-       base::OnceCallback<void(const std::string&)> callback);
+@@ -911,6 +911,23 @@
+   virtual bool MaybeCopyContentAreaAsBitmap(
+       base::OnceCallback<void(const SkBitmap&)> callback);
  
 +  // ChromiumFish: runs a native, in-browser AI agent task against
 +  // `web_contents` toward `goal` (natural language), driven by a configured
 +  // OpenAI-compatible LLM. `callback` reports completion with a success flag
 +  // and a final human-readable message. The default implementation reports
-+  // "unsupported"; the chrome-layer delegate (Browser) implements it.
++  // "unsupported"; the chrome-layer delegate (BrowserWebContentsDelegate)
++  // implements it.
 +  virtual void RunAgentTask(
 +      WebContents* web_contents,
 +      const std::string& goal,

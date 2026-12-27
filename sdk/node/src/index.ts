@@ -155,6 +155,7 @@ export type {
   HumanizeAmbient, HumanizeEngine, HumanizeFallbackEvent, HumanizeOptions, HumanizePreset, HumanizeSetting,
 } from "./hzoptions.js";
 export { pressAndHold, type PressAndHoldOptions, type HoldButton } from "./hold.js";
+export { isolatedEvaluate, waitForChallenge, IsolatedEvaluateError, type WaitForChallengeOptions } from "./challenge.js";
 export {
   scoreAction, scoreMotion, scoreTyped, scoreWheel, scoreDrag, scoreHover, scoreAmbient, extractFeatures, stepsToSamples, fingerOf,
   type ActionScore, type ActionKind, type MotionScore, type MotionFeatures, type Sample as MotionSample, type KeySample, type WheelSample,
@@ -1212,7 +1213,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, null,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
-  // Persona schema 9 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
+  // Persona schema 10 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
   {
     const ps = resolvePersonaSchema(fingerprint.personaSchema, null,
       { exe, args: args, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
@@ -1388,7 +1389,7 @@ async function launchLocalPersistentContextNow(
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, userDataDir,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
-  // Persona schema 9 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
+  // Persona schema 10 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
   {
     const ps = resolvePersonaSchema(fingerprint.personaSchema, userDataDir,
       { exe, args: args, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
@@ -1856,7 +1857,7 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   // One noise per profile for a new profile folder, the remembered mode for a known one (./noisemode.ts).
   fingerprint.noisePerProfile = resolveNoisePerProfile(fingerprint.noisePerProfile, uddOption ?? null,
     { exe, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });
-  // Persona schema 9 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
+  // Persona schema 10 for a new profile folder, the remembered schema for a known one (./schemamode.ts).
   {
     const ps = resolvePersonaSchema(fingerprint.personaSchema, uddOption ?? null,
       { exe, args: userArgs, passthrough: isFingerprintPassthrough(fingerprint.fingerprint), quiet });

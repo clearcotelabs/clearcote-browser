@@ -534,8 +534,10 @@ public static class Download
 
     private static int Gpg(string home, string[] args, out string stdout)
     {
-        var psi = new ProcessStartInfo("gpg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        psi.ArgumentList.Add("--homedir"); psi.ArgumentList.Add(home); psi.ArgumentList.Add("--batch");
+        // Run inside the keyring folder with relative names: Git for Windows' newer gpg (2.4) reads "C:\..." as a
+        // relative path, so a full Windows path finds no keyring and every release looks badly signed.
+        var psi = new ProcessStartInfo("gpg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = home };
+        psi.ArgumentList.Add("--homedir"); psi.ArgumentList.Add("."); psi.ArgumentList.Add("--batch");
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var stderr = p.StandardError.ReadToEndAsync(); // drain both pipes so a chatty gpg cannot block
@@ -576,11 +578,11 @@ public static class Download
             await File.WriteAllTextAsync(ascPath, await FetchTextAsync(rel.AscUrl).ConfigureAwait(false)).ConfigureAwait(false);
             // The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
             // on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
-            Gpg(home, new[] { "--import", keyPath }, out _);
+            Gpg(home, new[] { "--import", "key.asc" }, out _);
             Gpg(home, new[] { "--with-colons", "--fingerprint" }, out var shown);
             var fprs = shown.Split('\n').Where(l => l.StartsWith("fpr:")).Select(l => l.Split(':')[9]);
             if (!fprs.Contains(Release.SigningKeyFpr)) { Log(quiet, $"auto-update: signing key fingerprint mismatch (expected {Release.SigningKeyFpr})"); return "failed"; }
-            Gpg(home, new[] { "--status-fd", "1", "--verify", ascPath, sumsPath }, out var status);
+            Gpg(home, new[] { "--status-fd", "1", "--verify", "SHA256SUMS.txt.asc", "SHA256SUMS.txt" }, out var status);
             return ValidSigBy(status, Release.SigningKeyFpr) ? "ok" : "failed";
         }
         catch { return "failed"; }
@@ -2093,6 +2095,31 @@ public static class Download
         catch { return Release.Current.Version; }
     }
 
+    /// <paramref name="builds"/> plus this SDK's pinned open build, when the catalog lists only the PRO build of
+    /// that major. For keyless callers only: without it Version = "158" says "PRO build" although the default
+    /// launch runs the open 158. With a licence key the catalog is used as it is (Version = "158" stays PRO).
+    private static List<CatalogBuild> WithPinnedOpenBuild(List<CatalogBuild> builds, string freePlat)
+    {
+        var pin = freePlat switch
+        {
+            "windows" => Release.Windows,
+            "macos" => Release.Macos,
+            "linux-arm64" => Release.LinuxArm64,
+            _ => Release.Linux,
+        };
+        var major = int.Parse(pin.Version.Split('.')[0]);
+        var same = builds.Where(b => b.Major == major).ToList();
+        if (same.Count == 0 || same.Any(b => b.Tier == "free")) return builds;
+        return builds.Append(new CatalogBuild
+        {
+            Major = major, Version = pin.Version, Tier = "free", Tag = pin.Tag,
+            Platforms = new Dictionary<string, CatalogPlatform>
+            {
+                [freePlat] = new() { Asset = pin.Asset, Url = pin.Url, Sha256 = pin.Sha256, ExeSha256 = pin.ExeSha256, Size = pin.Size, Archive = pin.Archive, Binary = pin.Binary },
+            },
+        }).ToList();
+    }
+
     /// Pure validate-first resolution against an in-memory catalog (no I/O).
     public static VersionPlan ResolveFromCatalog(Catalog cat, string selector, bool hasLicense)
     {
@@ -2102,6 +2129,7 @@ public static class Download
         var freePlat = Release.OpenPlatformKey() ?? plat;
         string Key(CatalogBuild b) => b.Tier == "pro" ? plat : freePlat;
         var builds = cat.Builds.Where(b => b.Platforms.ContainsKey(Key(b))).ToList();
+        if (!hasLicense) builds = WithPinnedOpenBuild(builds, freePlat);
         var sel = (selector ?? "").Trim();
 
         List<CatalogBuild> cands;

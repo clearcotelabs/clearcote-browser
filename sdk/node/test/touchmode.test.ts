@@ -30,7 +30,7 @@ describe("resolveNoPersonaTouch", () => {
   it("a new folder is marked and a Windows seed launch gets 0 touch points, now and after the browser's first run", () => {
     const d = fresh();
     expect(touchOf(launchArgs(win, d))).toEqual(["--fingerprint-max-touch-points=0"]);
-    expect(state(d)).toEqual({ noPersonaTouch: true, noise: "per-profile", schema: "9" });
+    expect(state(d)).toEqual({ noPersonaTouch: true, noise: "per-profile", schema: "10" });
     chromeProfile(d);
     expect(touchOf(launchArgs(win, d))).toEqual(["--fingerprint-max-touch-points=0"]);
   });

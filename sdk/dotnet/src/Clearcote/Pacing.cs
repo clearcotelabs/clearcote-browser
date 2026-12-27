@@ -204,6 +204,23 @@ internal static class Pacing
     /// overshoot arcs left the window near its edges and the page saw no events while the pointer was outside).</summary>
     public const double ViewMarginPx = 2;
 
+    /// <summary><paramref name="v"/> (CSS px in the page) on the nearest screen pixel. A mouse reports whole screen
+    /// pixels, so a page never sees one between two of them; the planned paths carry sub-pixel noise.
+    /// <paramref name="origin"/>: where the page starts on the screen (CSS px), which a scaled display does not put on
+    /// a whole pixel. Port of _pacing.snap_px.</summary>
+    public static double SnapPx(double v, double dpr = 1, double origin = 0) => Math.Floor((v + origin) * dpr + 0.5) / dpr - origin;
+
+    /// <summary><see cref="SnapPx"/>, but a point inside [<paramref name="lo"/>, <paramref name="hi"/>) stays inside
+    /// it: a click asked for at the very edge of an element must not round onto its neighbour. An element thinner than
+    /// a pixel keeps the plain rounding. Port of _pacing.snap_px_in.</summary>
+    public static double SnapPxIn(double v, double lo, double hi, double dpr = 1, double origin = 0)
+    {
+        double s = SnapPx(v, dpr, origin);
+        if (!(lo <= v && v < hi) || (lo <= s && s < hi)) return s;
+        double t = (s < lo ? Math.Ceiling((lo + origin) * dpr) : Math.Ceiling((hi + origin) * dpr) - 1) / dpr - origin;
+        return lo <= t && t < hi ? t : s;
+    }
+
     /// <summary><paramref name="steps"/> with every sample but the last moved inside the viewport
     /// (<see cref="ViewMarginPx"/> in). The last sample -- where the move was aimed -- is never changed, and a
     /// move aimed outside the viewport is returned as it is. Only coordinates change. Port of _pacing.keep_in_view.</summary>

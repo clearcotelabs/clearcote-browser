@@ -38,7 +38,7 @@ import uuid
 import zipfile
 
 from ._promanifest import ProManifestError, verify_pro_manifest
-from .release import RELEASE, REPO, SIGNING_KEY_FPR, open_platform_key, platform_release, pro_platform_key
+from .release import PLATFORMS, RELEASE, REPO, SIGNING_KEY_FPR, open_platform_key, platform_release, pro_platform_key
 
 
 def _log(quiet, msg):
@@ -531,8 +531,10 @@ def _gpg_verify(rel, sums_body, quiet):
     asc_path = os.path.join(home, "SHA256SUMS.txt.asc")
 
     def gpg(*args):
+        # Run inside the keyring folder with relative names: Git for Windows' newer gpg (2.4) reads "C:\..." as
+        # a relative path, so a full Windows path finds no keyring and every release looks badly signed.
         return subprocess.run(  # noqa: S603,S607
-            ["gpg", "--homedir", home, "--batch", *args], capture_output=True, text=True
+            ["gpg", "--homedir", ".", "--batch", *args], capture_output=True, text=True, cwd=home
         )
 
     try:
@@ -545,13 +547,13 @@ def _gpg_verify(rel, sums_body, quiet):
             f.write(_http_get(rel["asc_url"]))
         # The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
         # on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
-        gpg("--import", key_path)
+        gpg("--import", "key.asc")
         shown = gpg("--with-colons", "--fingerprint")
         fprs = [ln.split(":")[9] for ln in shown.stdout.splitlines() if ln.startswith("fpr:")]
         if SIGNING_KEY_FPR not in fprs:
             _log(quiet, f"auto-update: signing key fingerprint mismatch (expected {SIGNING_KEY_FPR})")
             return "failed"
-        verified = gpg("--status-fd", "1", "--verify", asc_path, sums_path)
+        verified = gpg("--status-fd", "1", "--verify", "SHA256SUMS.txt.asc", "SHA256SUMS.txt")
         return "ok" if _validsig_by(verified.stdout, SIGNING_KEY_FPR) else "failed"
     except Exception:  # noqa: BLE001
         return "failed"
@@ -1432,6 +1434,20 @@ def is_pro_revision_selector(selector):
     return bool(re.search(r"(?:^|-)r\d+$", str(selector or "").strip(), re.IGNORECASE))
 
 
+def _with_pinned_open_build(builds, free_plat):
+    """``builds`` plus this SDK's pinned open build, when the catalog lists only the PRO build of that major.
+
+    For keyless callers only: without it version="158" says "PRO build" although the default launch runs the
+    open 158. With a licence key the catalog is used as it is, so version="158" stays the PRO build."""
+    pin = PLATFORMS[{"windows": "win32", "macos": "darwin"}.get(free_plat, free_plat)]
+    major = int(pin["version"].split(".")[0])
+    same = [b for b in builds if b.get("major") == major]
+    if not same or any(b.get("tier", "free") == "free" for b in same):
+        return builds
+    return builds + [{"major": major, "version": pin["version"], "tier": "free", "tag": pin["tag"],
+                      "platforms": {free_plat: pin}}]
+
+
 def resolve_version(selector, has_license=False, quiet=False, catalog=None):
     """Resolve a version selector against the public catalog, VALIDATING that it exists (and is
     reachable) BEFORE any download, so a bad request fails fast with a helpful message instead of
@@ -1454,6 +1470,8 @@ def resolve_version(selector, has_license=False, quiet=False, catalog=None):
 
     catalog = catalog or _fetch_catalog(quiet)  # a given catalog (the bundled one): no network
     builds = [b for b in catalog.get("builds", []) if key(b) in (b.get("platforms") or {})]
+    if not has_license:
+        builds = _with_pinned_open_build(builds, free_plat)
     sel = str(selector or "").strip()
 
     if sel.lower() in ("latest", "newest"):

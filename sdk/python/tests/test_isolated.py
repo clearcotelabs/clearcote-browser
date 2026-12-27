@@ -54,7 +54,9 @@ def test_evaluates_in_an_isolated_world_of_the_main_frame():
     assert cdp.calls[1][1] == {"frameId": "MAIN"}
     ev = cdp.calls[3][1]
     assert ev["contextId"] == 8 and ev["returnByValue"] is True
-    assert ev["expression"] == "(%s)(%s)" % (ACTIVE_VALUE, json.dumps("#q"))
+    # the caller's script, behind the proof that the context is still this world (_Stamp)
+    assert ev["expression"] == world._stamp.call(ACTIVE_VALUE, json.dumps("#q"))
+    assert ev["expression"].startswith("(%s)(globalThis[\"%s\"]===1?" % (ACTIVE_VALUE, world._stamp.key))
     assert "Runtime.enable" not in methods  # never enables the Runtime domain
 
 
@@ -258,7 +260,8 @@ def test_call_on_node_resolves_into_the_isolated_world_and_releases_the_handle()
     res = [p for m, p in cdp.calls if m == "DOM.resolveNode"][0]
     assert res["backendNodeId"] == 42 and res["executionContextId"] == 8   # the isolated world
     call = [p for m, p in cdp.calls if m == "Runtime.callFunctionOn"][0]
-    assert call["objectId"] == "obj-1" and call["functionDeclaration"] == DESCRIBE
+    assert call["objectId"] == "obj-1" and DESCRIBE in call["functionDeclaration"]
+    assert call["functionDeclaration"].startswith('function(a){globalThis["%s"]=1;' % w._stamp.key)
     assert call["arguments"] == [{"value": {"want": "select"}}] and call["returnByValue"] is True
     assert methods.index("Runtime.releaseObject") > methods.index("Runtime.callFunctionOn")
     assert "Runtime.enable" not in methods and "DOM.enable" not in methods
@@ -269,3 +272,96 @@ def test_describe_and_active_value_are_functions_not_page_globals():
     for src in (DESCRIBE, ACTIVE_VALUE):
         assert "__" not in src and "window." not in src
     assert DESCRIBE.lstrip().startswith("function (a)")
+
+
+# --- a context id that now names another context (2026-12-26) -------------------------------------
+# A navigation into a new renderer process restarts context ids, so the id kept from the old document
+# can name a live context that is not ours (measured on r79: a child frame's MAIN world). Nothing
+# errors there; the stamp is what notices.
+
+class _ReusedIdCdp(_FakeCdp):
+    """Context 8 is ours until ``navigate()``; after it, id 8 is someone else's (no stamp there) and a
+    new world gets id 9. Evaluates the guard the way a browser would."""
+
+    def __init__(self, values=None):
+        super().__init__(values)
+        self.stamped, self.foreign, self.ran_in_foreign = {}, set(), []
+
+    def navigate(self):
+        self.foreign = set(self.stamped) or {self.next_ctx}
+        self.stamped = {}
+
+    def _guard(self, ctx, source):
+        import re
+        key = re.search(r'globalThis\["(__cc[0-9a-f]+)"\]', source).group(1)
+        if 'globalThis["%s"]=1' % key in source:   # a new world places its key
+            self.stamped[ctx] = key
+            return True
+        return self.stamped.get(ctx) == key
+
+    def send(self, method, params=None):
+        if method == "Runtime.evaluate":
+            self.calls.append((method, params))
+            if not self._guard(params["contextId"], params["expression"]):
+                self.ran_in_foreign.append(params["expression"])
+                import re
+                mark = re.search(r'throw "(clearcote-stale-world:[^"]+)"', params["expression"]).group(1)
+                return {"exceptionDetails": {"text": "Uncaught", "exception": {"type": "string", "value": mark}}}
+            return {"result": {"value": self.values.pop(0) if self.values else None}}
+        return super().send(method, params)
+
+
+def test_a_reused_context_id_is_noticed_and_the_world_is_made_again():
+    cdp = _ReusedIdCdp(values=["first", "second"])
+    world = IsolatedWorld(_FakePage(cdp))
+    assert world.evaluate("() => document.title") == "first"
+    assert world._ctx == 8 and world._stamp.placed is True
+    cdp.navigate()                                   # id 8 now names a foreign context
+    assert world.evaluate("() => document.title") == "second"
+    assert world._ctx == 9                           # a new world, not the reused id
+    # the foreign context only ever saw the guard, which answered the mark without running the script
+    assert len(cdp.ran_in_foreign) == 1 and ":(()=>{throw " in cdp.ran_in_foreign[0]
+    assert [m for m, _ in cdp.calls].count("Page.createIsolatedWorld") == 2
+
+
+def test_stamp_guards_expression_and_node_function():
+    from clearcote._isolated import _Stamp
+    st = _Stamp()
+    assert st.key.startswith("__cc") and len(st.key) == 20 and st.key != _Stamp().key
+    assert st.call("f", "null") == '(f)((globalThis["%s"]=1,null))' % st.key
+    assert st.settle({"exceptionDetails": {}}) is False and st.placed is False   # nothing ran: still new
+    assert st.settle({"result": {"value": 1}}) is False and st.placed is True
+    assert st.call("f", '"x"') == '(f)(globalThis["%s"]===1?"x":(()=>{throw "%s"})())' % (st.key, st.mark)
+    assert st.function("function (a) { return 1 }") == \
+        'function(a){if(globalThis["%s"]!==1)return "%s";return(function (a) { return 1 }).call(this,a)}' % (st.key, st.mark)
+    assert st.settle({"result": {"value": st.mark}}) is True
+    assert st.settle({"exceptionDetails": {"exception": {"type": "string", "value": st.mark}}}) is True
+    assert st.settle(None) is False
+
+
+def test_async_world_also_notices_a_reused_context_id():
+    import asyncio as _a
+
+    class _Async(_ReusedIdCdp):
+        async def send(self, method, params=None):   # noqa: D401
+            return _ReusedIdCdp.send(self, method, params)
+
+    class _Ctx:
+        def __init__(self, cdp):
+            self.cdp = cdp
+
+        async def new_cdp_session(self, page):
+            return self.cdp
+
+    class _Page:
+        def __init__(self, cdp):
+            self.context = _Ctx(cdp)
+
+    async def run():
+        cdp = _Async(values=["first", "second"])
+        world = AsyncIsolatedWorld(_Page(cdp))
+        assert await world.evaluate("() => 1") == "first"
+        cdp.navigate()
+        assert await world.evaluate("() => 1") == "second"
+        assert world._ctx == 9 and len(cdp.ran_in_foreign) == 1
+    _a.run(run())

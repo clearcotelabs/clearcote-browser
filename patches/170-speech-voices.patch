@@ -1,35 +1,6 @@
---- a/components/ungoogled/persona_profile.h
-+++ b/components/ungoogled/persona_profile.h
-@@ -231,6 +231,26 @@
- // persona; later calls return the same one. Thread-safe (std::call_once).
- COMPONENT_EXPORT(UNGOOGLED) const PersonaProfile& CurrentPersona();
- 
-+// clearcote: the persona's speechSynthesis voice list, retargeted to the
-+// persona's locale. |accept_languages| is the RendererPreferences
-+// Accept-Language string -- the SAME field blink::Settings::GetAcceptLanguages()
-+// exposes and that NavigatorLanguage::EnsureUpdatedLanguage() parses into
-+// navigator.languages, so there is exactly ONE source of locale truth and a
-+// de-DE locale cannot ship an en-US-only voice roster.
-+//
-+// Both speechSynthesis emission paths call this -- the browser one
-+// (content::SpeechSynthesisImpl::SendVoiceListToObserver) and the renderer
-+// backfill (blink::SpeechSynthesis::BackfillPersonaVoices) -- so whichever
-+// answers first, the list is identical.
-+//
-+// Rules: a deliberately EMPTY persona voice list (the linux and android
-+// personas, which really do report getVoices()==[]) stays empty; an imported
-+// profile's captured voices are ground truth and are returned unchanged; only
-+// the built-in Windows en-US default set is retargeted, and only when the
-+// primary language tag has a known Windows SAPI voice pack.
-+COMPONENT_EXPORT(UNGOOGLED) std::vector<PersonaProfile::Voice>
-+PersonaVoicesForAcceptLanguages(const std::string& accept_languages);
-+
- }  // namespace ungoogled
- 
- #endif  // COMPONENTS_UNGOOGLED_PERSONA_PROFILE_H_
 --- a/components/ungoogled/persona_profile.cc
 +++ b/components/ungoogled/persona_profile.cc
-@@ -782,4 +782,204 @@
+@@ -802,4 +802,204 @@
    return *profile;
  }
  
@@ -234,9 +205,38 @@
 +}
 +
  }  // namespace ungoogled
+--- a/components/ungoogled/persona_profile.h
++++ b/components/ungoogled/persona_profile.h
+@@ -243,6 +243,26 @@
+ // persona; later calls return the same one. Thread-safe (std::call_once).
+ COMPONENT_EXPORT(UNGOOGLED) const PersonaProfile& CurrentPersona();
+ 
++// clearcote: the persona's speechSynthesis voice list, retargeted to the
++// persona's locale. |accept_languages| is the RendererPreferences
++// Accept-Language string -- the SAME field blink::Settings::GetAcceptLanguages()
++// exposes and that NavigatorLanguage::EnsureUpdatedLanguage() parses into
++// navigator.languages, so there is exactly ONE source of locale truth and a
++// de-DE locale cannot ship an en-US-only voice roster.
++//
++// Both speechSynthesis emission paths call this -- the browser one
++// (content::SpeechSynthesisImpl::SendVoiceListToObserver) and the renderer
++// backfill (blink::SpeechSynthesis::BackfillPersonaVoices) -- so whichever
++// answers first, the list is identical.
++//
++// Rules: a deliberately EMPTY persona voice list (the linux and android
++// personas, which really do report getVoices()==[]) stays empty; an imported
++// profile's captured voices are ground truth and are returned unchanged; only
++// the built-in Windows en-US default set is retargeted, and only when the
++// primary language tag has a known Windows SAPI voice pack.
++COMPONENT_EXPORT(UNGOOGLED) std::vector<PersonaProfile::Voice>
++PersonaVoicesForAcceptLanguages(const std::string& accept_languages);
++
+ }  // namespace ungoogled
+ 
+ #endif  // COMPONENTS_UNGOOGLED_PERSONA_PROFILE_H_
 --- a/content/browser/speech/speech_synthesis_impl.cc
 +++ b/content/browser/speech/speech_synthesis_impl.cc
-@@ -4,11 +4,14 @@
+@@ -4,6 +4,8 @@
  
  #include "content/browser/speech/speech_synthesis_impl.h"
  
@@ -244,14 +244,16 @@
 +#include "components/ungoogled/persona_profile.h"
  #include "content/browser/media/audio_stream_monitor.h"
  #include "content/browser/renderer_host/render_frame_host_impl.h"
- #include "content/browser/speech/tts_utterance_impl.h"
- #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/browser/speech/tts_controller_impl.h"
+@@ -12,6 +14,7 @@
  #include "content/public/browser/web_contents.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/metrics/public/cpp/ukm_recorder.h"
 +#include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
  
  namespace content {
  namespace {
-@@ -96,9 +99,56 @@
+@@ -99,9 +102,56 @@
    bool is_audible_;
  };
  
@@ -309,17 +311,17 @@
    std::vector<blink::mojom::SpeechSynthesisVoicePtr> out_voices;
    out_voices.resize(voices.size());
    for (size_t i = 0; i < voices.size(); ++i) {
-@@ -146,7 +196,8 @@
- 
-   std::vector<VoiceData> voices;
-   TtsController::GetInstance()->GetVoices(browser_context_, GURL(), &voices);
--  SendVoiceListToObserver(observer.get(), voices);
-+  SendVoiceListToObserver(observer.get(), voices,
-+                          PersonaAcceptLanguages(web_contents_));
+@@ -155,7 +205,8 @@
+   // every observer as soon as loading completes.
+   if (!voices.empty() ||
+       !TtsControllerImpl::GetInstance()->TtsPlatformLoading()) {
+-    SendVoiceListToObserver(observer.get(), voices);
++    SendVoiceListToObserver(observer.get(), voices,
++                            PersonaAcceptLanguages(web_contents_));
+   }
  
    observer_set_.Add(std::move(observer));
- }
-@@ -199,7 +250,8 @@
+@@ -216,7 +267,8 @@
    std::vector<VoiceData> voices;
    TtsController::GetInstance()->GetVoices(browser_context_, GURL(), &voices);
    for (auto& observer : observer_set_)
@@ -329,30 +331,6 @@
  }
  
  }  // namespace content
---- a/third_party/blink/renderer/modules/speech/speech_synthesis.h
-+++ b/third_party/blink/renderer/modules/speech/speech_synthesis.h
-@@ -101,6 +101,11 @@
- 
-  private:
-   void VoicesDidChange();
-+  // clearcote: deferred persona voice backfill. getVoices() never fills the
-+  // list synchronously (see speech_synthesis.cc); it only arms this, which
-+  // runs on a task and no-ops if the browser process already answered.
-+  void MaybeArmPersonaVoiceBackfill();
-+  void BackfillPersonaVoices();
-   void StartSpeakingImmediately();
-   void HandleSpeakingCompleted(
-       SpeechSynthesisUtterance*,
-@@ -135,6 +140,9 @@
-   HeapVector<Member<SpeechSynthesisVoice>> voice_list_;
-   HeapDeque<Member<SpeechSynthesisUtterance>> utterance_queue_;
-   bool is_paused_ = false;
-+  // clearcote: set once MaybeArmPersonaVoiceBackfill() has posted its task,
-+  // so repeated getVoices() calls do not queue a backfill per call.
-+  bool persona_voice_backfill_armed_ = false;
- 
-   // EventTarget
-   const AtomicString& InterfaceName() const override;
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -28,12 +28,21 @@
@@ -451,3 +429,27 @@
  bool SpeechSynthesis::speaking() const {
    // If we have a current speech utterance, then that means we're assumed to be
    // in a speaking state. This state is independent of whether the utterance
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.h
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.h
+@@ -101,6 +101,11 @@
+ 
+  private:
+   void VoicesDidChange();
++  // clearcote: deferred persona voice backfill. getVoices() never fills the
++  // list synchronously (see speech_synthesis.cc); it only arms this, which
++  // runs on a task and no-ops if the browser process already answered.
++  void MaybeArmPersonaVoiceBackfill();
++  void BackfillPersonaVoices();
+   void StartSpeakingImmediately();
+   void HandleSpeakingCompleted(
+       SpeechSynthesisUtterance*,
+@@ -135,6 +140,9 @@
+   HeapVector<Member<SpeechSynthesisVoice>> voice_list_;
+   HeapDeque<Member<SpeechSynthesisUtterance>> utterance_queue_;
+   bool is_paused_ = false;
++  // clearcote: set once MaybeArmPersonaVoiceBackfill() has posted its task,
++  // so repeated getVoices() calls do not queue a backfill per call.
++  bool persona_voice_backfill_armed_ = false;
+ 
+   // EventTarget
+   const AtomicString& InterfaceName() const override;

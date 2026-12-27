@@ -69,11 +69,12 @@ def _warn(reason):
 
 
 def driver_script_path(folder=None):
-    """The script as a file (``~/.clearcote/pw-driver-<hash>.js``), written once per version; None when it can
-    be neither found nor written."""
+    """The script as a file (``~/.clearcote/pw-driver-<hash>.cjs``), written once per version; None when it can
+    be neither found nor written. ``.cjs``: Node reads a ``.js`` file as an ES module, and the driver dies, when a
+    package.json in the home folder or above it says ``"type": "module"``."""
     folder = folder or os.path.join(os.path.expanduser("~"), ".clearcote")
     data = DRIVER_SCRIPT.encode("utf-8")
-    path = os.path.join(folder, "pw-driver-%s.js" % hashlib.sha256(data).hexdigest()[:12])
+    path = os.path.join(folder, "pw-driver-%s.cjs" % hashlib.sha256(data).hexdigest()[:12])
 
     def written():
         try:

@@ -196,6 +196,8 @@ public static partial class Humanize
     {
         public double X; public double Y; public bool Known; public bool Ambient; public int NotchPx;
         public long ViewAt = long.MinValue; public (double W, double H)? View;   // ViewBoundsAsync's cache
+        public (double Dpr, double X, double Y) Grid = (1, 0, 0); public bool? Measured;   // ... and the screen's pixel grid read with it (Pacing.SnapPx)
+        public (double X, double Y)? Sent;   // the last position sent
         public bool Held;               // a button is down (a drag): the wheel anchor must not move the pointer
         public string HeldButton = "left";   // which one (HumanMouseDownAsync): an engine held leg carries it
         public string? Platform;        // the platform the page claims (NotchPxAsync)
@@ -238,16 +240,55 @@ public static partial class Humanize
             (double W, double H)? vp = null;
             try
             {
-                var r = await IsolatedWorld.For(page).EvaluateAsync(IsolatedWorld.Viewport).ConfigureAwait(false);
-                if (r is { } el && el.ValueKind == JsonValueKind.Array && el.GetArrayLength() == 2
+                var r = await IsolatedWorld.For(page).EvaluateAsync(IsolatedWorld.ViewportGrid).ConfigureAwait(false);
+                if (r is { } el && el.ValueKind == JsonValueKind.Array && el.GetArrayLength() >= 2
                     && el[0].GetDouble() > 0 && el[1].GetDouble() > 0)
+                {
                     vp = (el[0].GetDouble(), el[1].GetDouble());
+                    double Num(int k, double bad) => el.GetArrayLength() > k && el[k].ValueKind == JsonValueKind.Number ? el[k].GetDouble() : bad;
+                    double dpr = Num(2, 1) > 0 ? Num(2, 1) : 1;
+                    bool measured = Num(5, 1) != 0;   // on a pointer event; a corner only worked out does not replace one
+                    if (measured || st.Measured != true || st.Grid.Dpr != dpr)
+                        (st.Grid, st.Measured) = ((dpr, Num(3, 0), Num(4, 0)), measured);
+                }
             }
             catch { /* detached / navigating / no CDP: no clamp */ }
             st.ViewAt = now;
             st.View = vp;
         }
         return st.View;
+    }
+
+    private static (double X, double Y) OnGrid(PointerState st, double x, double y)
+        => (Pacing.SnapPx(x, st.Grid.Dpr, st.Grid.X), Pacing.SnapPx(y, st.Grid.Dpr, st.Grid.Y));
+
+    /// <summary>One native move, put on the screen's pixel grid (<see cref="Pacing.SnapPx"/>) as
+    /// <see cref="ViewBoundsAsync"/> last read it. The tracked position keeps the planned point.</summary>
+    private static async Task MoveToAsync(IPage page, double x, double y)
+    {
+        var st = StateFor(page);
+        var at = OnGrid(st, x, y);
+        await page.Mouse.MoveAsync((float)at.X, (float)at.Y).ConfigureAwait(false);
+        st.Sent = at;
+    }
+
+    /// <summary>The send of one planned walk: <see cref="MoveToAsync"/>, but nothing for a sample on the pixel the
+    /// pointer is on already: a resting mouse reports nothing.</summary>
+    private static Func<double, double, Task> WalkSend(IPage page)
+    {
+        bool check = true;   // one look per walk
+        var s0 = StateFor(page);
+        if (s0.Sent != OnGrid(s0, s0.X, s0.Y)) s0.Sent = null;   // something else moved the pointer (an engine path)
+        return async (x, y) =>
+        {
+            var st = StateFor(page);
+            if (st.Sent == OnGrid(st, x, y)) return;
+            await MoveToAsync(page, x, y).ConfigureAwait(false);
+            if (!check || st.Measured != false) return;
+            check = false;   // the page's first event has the real corner
+            st.ViewAt = long.MinValue;
+            await ViewBoundsAsync(page, st).ConfigureAwait(false);
+        };
     }
 
     // Test seam: a forced rollover share for one page, in place of the persona's (the tests pin 0 and 1).
@@ -492,7 +533,7 @@ public static partial class Humanize
         // the ~27 ms move round trip to every 6-8 ms sample: a 1.05 s planned glide took 3.5-5.4 s on
         // PRO r38 (SC 209).
         await Pacing.WalkAsync(vp is { } v ? Pacing.KeepInView(steps, v.W, v.H) : steps,
-            (x, y) => page.Mouse.MoveAsync((float)x, (float)y), maxJump: Motion.HopCapPx(p),
+            WalkSend(page), maxJump: Motion.HopCapPx(p),
             kind: held ? "drag" : "glide", buttons: held ? 1 : 0).ConfigureAwait(false);
         st.X = toX;
         st.Y = toY;
@@ -1061,7 +1102,10 @@ public static partial class Humanize
     private static async Task<(double X, double Y)> PositionPointAsync(IPage page, LocatorBoundingBoxResult bb, (double X, double Y) pos)
     {
         var info = await DescribeAsync(page, bb, null).ConfigureAwait(false);
-        return (bb.X + (info?.Bl ?? 0) + pos.X, bb.Y + (info?.Bt ?? 0) + pos.Y);
+        var st = StateFor(page);
+        await ViewBoundsAsync(page, st).ConfigureAwait(false);   // reads the page's pixel grid
+        return (Pacing.SnapPxIn(bb.X + (info?.Bl ?? 0) + pos.X, bb.X, bb.X + bb.Width, st.Grid.Dpr, st.Grid.X),
+            Pacing.SnapPxIn(bb.Y + (info?.Bt ?? 0) + pos.Y, bb.Y, bb.Y + bb.Height, st.Grid.Dpr, st.Grid.Y));
     }
 
     /// <summary>
@@ -1334,7 +1378,7 @@ public static partial class Humanize
             // actionability error if the element cannot be used at all.
             await source.HoverAsync().ConfigureAwait(false);
             await page.Mouse.DownAsync().ConfigureAwait(false);
-            await page.Mouse.MoveAsync((float)toX, (float)toY).ConfigureAwait(false);
+            await MoveToAsync(page, toX, toY).ConfigureAwait(false);
             await page.Mouse.UpAsync().ConfigureAwait(false);
             st.X = toX; st.Y = toY; st.Known = true;
             return;
@@ -1378,7 +1422,7 @@ public static partial class Humanize
         if (t != 1.0) steps = steps.Select(s => s with { SleepMs = s.SleepMs * t }).ToList();
         // scored as a drag by the hook (HumanizeTrace): the held button on every sample
         await Pacing.WalkAsync(vp is { } v ? Pacing.KeepInView(steps, v.W, v.H) : steps,
-            (x, y) => page.Mouse.MoveAsync((float)x, (float)y), maxJump: Motion.HopCapPx(PersonaFor(page)), kind: "drag",
+            WalkSend(page), maxJump: Motion.HopCapPx(PersonaFor(page)), kind: "drag",
             buttons: 1).ConfigureAwait(false);
         if (steps.Count > 0) { st.X = steps[^1].X; st.Y = steps[^1].Y; }
     }
@@ -1819,7 +1863,7 @@ public static partial class Humanize
         var (ddx, ddy) = Scroll.WheelDrift();   // N(0,1.5) x N(0,1.2): the numbers Python and Node use
         double nx = Math.Clamp(st.X + ddx, 2, w - 2);
         double ny = Math.Clamp(st.Y + ddy, 2, h - 2);
-        await page.Mouse.MoveAsync((float)nx, (float)ny).ConfigureAwait(false);
+        await MoveToAsync(page, nx, ny).ConfigureAwait(false);
         st.X = nx; st.Y = ny;
     }
 

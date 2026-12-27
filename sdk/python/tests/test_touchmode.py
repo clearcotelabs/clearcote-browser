@@ -45,7 +45,7 @@ def _launch_args(fp, d, args=None):
 def test_new_folder_is_marked_and_a_windows_seed_gets_0_touch_points(tmp_path):
     d = str(tmp_path)
     assert _launch_args(WIN, d) == ["--fingerprint-max-touch-points=0"]
-    assert _state(d) == {"noPersonaTouch": True, "noise": "per-profile", "schema": "9"}
+    assert _state(d) == {"noPersonaTouch": True, "noise": "per-profile", "schema": "10"}
     _chrome_profile(d)  # after the browser's first run
     assert _launch_args(WIN, d) == ["--fingerprint-max-touch-points=0"]
 

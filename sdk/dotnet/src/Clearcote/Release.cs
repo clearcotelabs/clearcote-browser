@@ -45,13 +45,13 @@ public static class Release
 {
     public static readonly ReleaseInfo Windows = new()
     {
-        Tag = "v0.1.0-pre.25",
-        Version = "151.0.7922.108",
-        Asset = "clearcote-151.0.7922.108-windows-x64.zip",
-        Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-windows-x64.zip",
-        Sha256 = "a3e3455c4c2da6187c9224563d99651a0cfd1a2bac5f70c2f9a19366c4c541cd",
-        ExeSha256 = "e9c88e826534200e62b6544144ff3801c63065edb8940ff45e533918322e8dc0",
-        Size = 204317302,
+        Tag = "v0.1.0-pre.27",
+        Version = "158.0.8127.107",
+        Asset = "clearcote-158.0.8127.107-windows-x64.zip",
+        Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.27/clearcote-158.0.8127.107-windows-x64.zip",
+        Sha256 = "29f76d1b510ab728084f69bff1e0679b3e5ca57a86c4c245c3fc34d7f10d206e",
+        ExeSha256 = "71f3b59840c7bcd7a200d353c7cb2becc78a23842b708d765c7b0aab44fb2e5b",
+        Size = 218540814,
         Os = "windows",
         Archive = "zip",
         Binary = "chrome.exe",
@@ -60,13 +60,13 @@ public static class Release
 
     public static readonly ReleaseInfo Linux = new()
     {
-        Tag = "v0.1.0-pre.25",
-        Version = "151.0.7922.108",
-        Asset = "clearcote-151.0.7922.108-linux-x64.tar.xz",
-        Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-linux-x64.tar.xz",
-        Sha256 = "6c06f95783410d09799828b93f7bb26ac8174354b87f580827c8bcf1f2226b7e",
-        ExeSha256 = "6261bae468ced0b7b1fe0f71d73344cb6feca2d9abf4a1da285ba4f572c546cc",
-        Size = 122845968,
+        Tag = "v0.1.0-pre.27",
+        Version = "158.0.8127.107",
+        Asset = "clearcote-158.0.8127.107-linux-x64.tar.xz",
+        Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.27/clearcote-158.0.8127.107-linux-x64.tar.xz",
+        Sha256 = "bc9422798295d663460ad16b51fa8174f4515ef0ac495f12dc2b7e8df378f8f6",
+        ExeSha256 = "08acfdef9be586c648fad6b031e8422e2bf675fda6137ec7fd861cc38ea49531",
+        Size = 133314664,
         Os = "linux",
         Archive = "tar.xz",
         Binary = "chrome",
@@ -74,10 +74,10 @@ public static class Release
     };
 
     // Linux arm64 (aarch64) pins its own tag: the open 151 arm64 build was published in v0.1.0-pre.26, next to
-    // the same (byte-identical) Windows and Linux x64 files as pre.25. Windows and Linux x64 stay on pre.25 so
-    // an SDK upgrade does not download an unchanged build again, and so a cache shared by an x64 and an arm64
-    // host (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the
-    // x64 layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
+    // the same (byte-identical) Windows and Linux x64 files as pre.25. There is no open 158 arm64 build,
+    // so this host stays on 151 while Windows and Linux x64 run 158. A cache shared by an x64 and an arm64 host
+    // (a Docker volume, say) keeps the two builds in different <cache>/<tag> folders. The tarball has the x64
+    // layout (chrome, chrome-sandbox, ...). Its inner binary is also called chrome, so the release's
     // SHA256SUMS.txt lists it as "linux-arm64-chrome" (SumsBinary): a bare second "chrome" line would be
     // ambiguous, and older SDKs match that line by file name, so the label holds no "/" either.
     public static readonly ReleaseInfo LinuxArm64 = new()
@@ -96,9 +96,9 @@ public static class Release
         AssetGlob = "linux-arm64",
     };
 
-    // macOS (Apple Silicon) pins its own tag: the open 151 release (pre.25) has no macOS asset, so a Mac
-    // without a licence key runs the 150 macOS build from v0.1.0-pre.24, one major behind Windows and
-    // Linux. It is a Chromium.app bundle, unsigned and not notarized (Download.cs unpacks it with ditto and
+    // macOS (Apple Silicon) pins its own tag: the open 158 release (pre.27) has no macOS asset, so a Mac
+    // without a licence key runs the 150 macOS build from v0.1.0-pre.24, behind Windows and Linux.
+    // It is a Chromium.app bundle, unsigned and not notarized (Download.cs unpacks it with ditto and
     // clears the quarantine flag). ExeSha256 is the bundle's launcher, Contents/MacOS/Chromium; the
     // release's SHA256SUMS.txt lists the framework ("Chromium Framework") instead.
     public static readonly ReleaseInfo Macos = new()
@@ -229,9 +229,18 @@ public static class Release
                 Major = 151, Version = "151.0.7922.108", Tier = "free", Tag = "v0.1.0-pre.25",
                 Platforms = new Dictionary<string, CatalogPlatform>
                 {
+                    ["windows"] = new() { Asset = "clearcote-151.0.7922.108-windows-x64.zip", Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-windows-x64.zip", Sha256 = "a3e3455c4c2da6187c9224563d99651a0cfd1a2bac5f70c2f9a19366c4c541cd", ExeSha256 = "e9c88e826534200e62b6544144ff3801c63065edb8940ff45e533918322e8dc0", Size = 204317302, Archive = "zip", Binary = "chrome.exe" },
+                    ["linux"] = new() { Asset = "clearcote-151.0.7922.108-linux-x64.tar.xz", Url = "https://github.com/clearcotelabs/clearcote-browser/releases/download/v0.1.0-pre.25/clearcote-151.0.7922.108-linux-x64.tar.xz", Sha256 = "6c06f95783410d09799828b93f7bb26ac8174354b87f580827c8bcf1f2226b7e", ExeSha256 = "6261bae468ced0b7b1fe0f71d73344cb6feca2d9abf4a1da285ba4f572c546cc", Size = 122845968, Archive = "tar.xz", Binary = "chrome" },
+                    ["linux-arm64"] = new() { Tag = LinuxArm64.Tag, Asset = LinuxArm64.Asset, Url = LinuxArm64.Url, Sha256 = LinuxArm64.Sha256, ExeSha256 = LinuxArm64.ExeSha256, Size = LinuxArm64.Size, Archive = "tar.xz", Binary = "chrome" },
+                },
+            },
+            new()
+            {
+                Major = 158, Version = "158.0.8127.107", Tier = "free", Tag = "v0.1.0-pre.27",
+                Platforms = new Dictionary<string, CatalogPlatform>
+                {
                     ["windows"] = new() { Asset = Windows.Asset, Url = Windows.Url, Sha256 = Windows.Sha256, ExeSha256 = Windows.ExeSha256, Size = Windows.Size, Archive = "zip", Binary = "chrome.exe" },
                     ["linux"] = new() { Asset = Linux.Asset, Url = Linux.Url, Sha256 = Linux.Sha256, ExeSha256 = Linux.ExeSha256, Size = Linux.Size, Archive = "tar.xz", Binary = "chrome" },
-                    ["linux-arm64"] = new() { Tag = LinuxArm64.Tag, Asset = LinuxArm64.Asset, Url = LinuxArm64.Url, Sha256 = LinuxArm64.Sha256, ExeSha256 = LinuxArm64.ExeSha256, Size = LinuxArm64.Size, Archive = "tar.xz", Binary = "chrome" },
                 },
             },
         },

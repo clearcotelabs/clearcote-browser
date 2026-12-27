@@ -121,8 +121,10 @@ def test_timing_samples_are_unseeded_per_sample_while_the_medians_are_seeded():
     from clearcote._motion import dblclick_gap, pause_ms, timing_traits
     a, b = make_persona("ha-2"), make_persona("ha-2")
     assert timing_traits(a) == timing_traits(b)
+    # Two draws can still be equal: both clamped to the same edge of the band (key_dwell: 0.43 % of pairs),
+    # so "19 of 20 differ" failed about 1 run in 300. A draw from the persona's seed would differ 0 of 20 times.
     for fn in (click_hold, key_dwell, lambda p: drag_dwell(p)[0], dblclick_gap, lambda p: pause_ms(p, 220, 480)):
-        assert sum(fn(a) != fn(b) for _ in range(20)) >= 19
+        assert sum(fn(a) != fn(b) for _ in range(20)) >= 10
 
 
 def test_click_point_dispersion_is_a_persona_trait_of_0_1_to_0_2_of_the_box():

@@ -108,6 +108,44 @@ public class VersionTests
                 Assert.False(string.IsNullOrEmpty(p.Url));
     }
     [Fact]
+    public void A_major_with_a_pro_and_a_pinned_open_build_depends_on_the_licence()
+    {
+        _ = Release.Current;   // fix Release.Current on the real OS before faking one
+        using var sb = new Sandbox();
+        sb.Os("linux");
+        Native.ArchOverride = "x64";
+        try
+        {
+            var pin = Release.Linux;
+            var major = int.Parse(pin.Version.Split('.')[0]);
+            var cat = new Catalog
+            {
+                Schema = 1,
+                Builds = new List<CatalogBuild>
+                {
+                    new()
+                    {
+                        Major = major, Version = $"{major}.0.1.1", Tier = "pro", Tag = "pro-x",
+                        Platforms = new Dictionary<string, CatalogPlatform> { ["linux"] = new() { Archive = "tar.xz", Binary = "chrome" } },
+                    },
+                },
+            };
+            foreach (var sel in new[] { major.ToString(), pin.Version, "latest" })
+            {
+                var plan = Download.ResolveFromCatalog(cat, sel, hasLicense: false);
+                Assert.Equal("free", plan.Kind);
+                Assert.Equal((pin.Tag, pin.Url, pin.Sha256, pin.ExeSha256),
+                    (plan.Rel!.Tag, plan.Rel.Url, plan.Rel.Sha256, plan.Rel.ExeSha256));
+            }
+            foreach (var sel in new[] { major.ToString(), "latest" })
+            {
+                var pro = Download.ResolveFromCatalog(cat, sel, hasLicense: true);
+                Assert.Equal(("pro", $"{major}.0.1.1"), (pro.Kind, pro.Version));
+            }
+        }
+        finally { Native.ArchOverride = null; }
+    }
+    [Fact]
     public void Linux_arm64_free_build_comes_from_its_own_entry_and_tag()
     {
         _ = Release.Current;   // fix Release.Current on the real OS before faking one

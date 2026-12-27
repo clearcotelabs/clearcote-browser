@@ -59,7 +59,7 @@ public class TouchModeTests : IDisposable
         Assert.Equal(new[] { "--fingerprint-max-touch-points=0" }, TouchArgs(Win(), d));
         var s = State(d);
         Assert.True((bool)s["noPersonaTouch"]!);
-        Assert.Equal("9", (string)s["schema"]!);
+        Assert.Equal("10", (string)s["schema"]!);
         ChromeProfile(d);  // after the browser's first run
         Assert.Equal(new[] { "--fingerprint-max-touch-points=0" }, TouchArgs(Win(), d));
     }

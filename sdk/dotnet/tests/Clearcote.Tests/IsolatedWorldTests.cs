@@ -90,7 +90,7 @@ public class IsolatedWorldTests
         var ev = cdp.Calls[2].Args!;
         Assert.Equal(8, ev["contextId"]);
         Assert.Equal(true, ev["returnByValue"]);
-        Assert.Equal($"({IsolatedWorld.Viewport})(null)", ev["expression"]);
+        Assert.Equal($"({IsolatedWorld.Viewport})(null)", WorldStamp.Unstamped((string)ev["expression"]));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public class IsolatedWorldTests
         Assert.Equal(600, r!.Value[1].GetInt32());
         Assert.Equal(2, cdp.Calls.Count(c => c.Method == "Page.createIsolatedWorld"));
         Assert.Equal(9, cdp.Calls[^1].Args!["contextId"]);
-        Assert.Equal($"({IsolatedWorld.Viewport})(\"x\")", cdp.Calls[^1].Args!["expression"]);
+        Assert.Equal($"({IsolatedWorld.Viewport})(\"x\")", WorldStamp.Unstamped((string)cdp.Calls[^1].Args!["expression"]));
     }
 
     [Fact]

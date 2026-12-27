@@ -163,13 +163,15 @@ export interface FingerprintOptions {
    * service); 8 = the machine model re-weighted on the 2026-11 corpus (screens and scaling, memory, CPU/memory
    * pairs, touchscreens; Windows personas, persona service gen-156-s8b+); 9 = the machine model re-weighted on the
    * 2026-12 corpus for Windows, macOS and Linux (threads, memory, screens, GPU mix, Linux and Apple Silicon audio
-   * rates, macOS versions, Ice Lake Mac WebGPU; persona service gen-156-s9b+). There is no schema 6. A seed's identity
-   * under a given schema never changes; each higher schema is a separate identity space. Unset (since 0.72.5; 8 from
-   * 0.70.6 to 0.72.4): 9 for a new profile (a throwaway launch, or a profile folder's first launch on an r51+ engine), the
+   * rates, macOS versions, Ice Lake Mac WebGPU; persona service gen-156-s9b+); 10 = schema 9 with more NVIDIA
+   * graphics cards in the shares real Windows computers show and the real share of screens without a taskbar (Windows
+   * personas). There is no schema 6. A seed's identity
+   * under a given schema never changes; each higher schema is a separate identity space. Unset (since 0.79.0; 9 from
+   * 0.72.5, 8 from 0.70.6): 10 for a new profile (a throwaway launch, or a profile folder's first launch on an r51+ engine), the
    * folder's own schema for a profile made earlier (7, so its machine does not change); the folder remembers
    * it in `clearcote.json`, and setting this option changes it.
    */
-  personaSchema?: 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9;
+  personaSchema?: 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9 | 10;
   /**
    * Declare that this host renders with a real GPU (or a canvas bridge backs the pixels), so a
    * schema-2 persona may claim a discrete GPU class. Off by default: on a software rasteriser the

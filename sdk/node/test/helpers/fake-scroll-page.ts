@@ -8,7 +8,7 @@
  * every PROGRAMMATIC scroll / ["native_dnd", ...] / ["native_dragTo", ...]. Times are Date.now() ms.
  */
 import {
-  ISO_CSS_BOX, ISO_DESCRIBE, ISO_FRAMES, ISO_HIT_IN_BOX, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT,
+  ISO_CSS_BOX, ISO_DESCRIBE, ISO_FRAMES, ISO_HIT_IN_BOX, ISO_PLATFORM, ISO_SCROLL, ISO_SCROLL_BY, ISO_VIEWPORT, ISO_VIEWPORT_GRID, unstamped,
 } from "../../src/isolated.js";
 
 let SCROLLER = "", RANGE = "";
@@ -93,6 +93,7 @@ export class Doc {
 
   evaluate(fn: string, arg: any): any {
     if (fn === ISO_VIEWPORT) return [this.vw, this.vh];
+    if (fn === ISO_VIEWPORT_GRID) return [this.vw, this.vh, 1];
     if (fn === ISO_PLATFORM) return this.platform;
     if (fn === ISO_SCROLL) return [this.sx, this.sy];
     if (fn === ISO_FRAMES) return true;
@@ -150,6 +151,9 @@ export class FakeLoc {
 export function fakePage(doc: Doc, extra: Record<string, unknown> = {}): any {
   const cdp = {
     send: async (method: string, params?: any): Promise<any> => {
+      // scripts arrive behind the isolated world's ownership check (WorldStamp): read them as written
+      if (typeof params?.expression === "string") params = { ...params, expression: unstamped(params.expression) };
+      if (typeof params?.functionDeclaration === "string") params = { ...params, functionDeclaration: unstamped(params.functionDeclaration) };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "MAIN" } } };
       if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
       if (method === "Runtime.evaluate") {

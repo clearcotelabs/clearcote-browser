@@ -10,13 +10,64 @@
  * shares the DOM but has its own JavaScript globals and prototypes, so the page cannot observe what
  * runs there. The world is created lazily per page and again after a navigation destroys it.
  *
+ * A context id is only a number, and a navigation into a new renderer process starts the numbering
+ * again: the id kept from the old document can then name another live context -- measured 2026-12-26
+ * on r79, a child frame's MAIN world (first read on site A, then a cross-site page with two same-site
+ * frames: the read answered from the frame, and the frame's hooked querySelector counted it). So every
+ * script sent here first proves the world is ours (`WorldStamp`); a context that cannot is dropped
+ * and made again.
+ *
  * `evaluate()` resolves to `undefined` when the read is impossible (no CDP session, page closed, a
  * navigation mid-call). Callers fall back to their safe default -- never to the page world.
  *
  * Mirrors sdk/python/clearcote/_isolated.py and sdk/dotnet/src/Clearcote/IsolatedWorld.cs.
  */
 
+import { randomBytes } from "node:crypto";
+
 type CdpLike = { send(method: string, params?: Record<string, unknown>): Promise<any> };
+
+/**
+ * @internal Proof that a cached context id still names the world this SDK created.
+ *
+ * The first script sent to a new world sets a random global there; every later one runs only if that
+ * global is present and otherwise answers `mark`. Any other context -- the page's own world, a
+ * frame's, another isolated world -- lacks the global, so a reused id is noticed before anything of
+ * the caller's runs in it. No extra CDP call, and nothing the page can read: the global lives in the
+ * isolated world, and the check in a foreign world is one read of an undefined property.
+ *
+ * The check sits where the ARGUMENT is evaluated, which is before the function is called:
+ * `(fn)(globalThis[key]===1 ? arg : throw mark)`. The script still begins with `(fn)(`.
+ */
+export class WorldStamp {
+  readonly key = "__cc" + randomBytes(8).toString("hex");
+  readonly mark = "clearcote-stale-world:" + this.key;
+  placed = false;
+
+  /** `(fnSource)(arg)` with the check in the argument; `argJson` is the argument as JSON text. */
+  call(fnSource: string, argJson: string): string {
+    const key = JSON.stringify(this.key);
+    return this.placed
+      ? `(${fnSource})(globalThis[${key}]===1?${argJson}:(()=>{throw ${JSON.stringify(this.mark)}})())`
+      : `(${fnSource})((globalThis[${key}]=1,${argJson}))`;
+  }
+
+  /** `fnSource` (a `function (arg) { ... }` called on a node), guarded. */
+  function(fnSource: string): string {
+    const key = JSON.stringify(this.key);
+    const check = this.placed ? `if(globalThis[${key}]!==1)return ${JSON.stringify(this.mark)}` : `globalThis[${key}]=1`;
+    return `function(a){${check};return(${fnSource}).call(this,a)}`;
+  }
+
+  /** Read a Runtime.evaluate / callFunctionOn answer: true when it came from a foreign context (drop
+   *  the world). A clean answer from a new world means the global is now in place. */
+  settle(result: any): boolean {
+    if (!result || typeof result !== "object") return false;
+    if (result.result?.value === this.mark || result.exceptionDetails?.exception?.value === this.mark) return true;
+    if (!result.exceptionDetails) this.placed = true;
+    return false;
+  }
+}
 
 /** @internal The JSON value of a Runtime.evaluate / callFunctionOn answer, or undefined. */
 export const resultValue = <T>(r: any): T | undefined => {
@@ -68,8 +119,22 @@ export function roundHalfEven(v: number): number {
   return f % 2 === 0 ? f : f + 1;
 }
 
+const STAMP_KEY = String.raw`globalThis\["__cc[0-9a-f]{16}"\]`;
+const STAMP_MARK = String.raw`"clearcote-stale-world:__cc[0-9a-f]{16}"`;
+const STAMPED = [
+  [new RegExp(String.raw`\(\(${STAMP_KEY}=1,([\s\S]*)\)\)$`), "($1)"],
+  [new RegExp(String.raw`\(${STAMP_KEY}===1\?([\s\S]*):\(\(\)=>\{throw ${STAMP_MARK}\}\)\(\)\)$`), "($1)"],
+  [new RegExp(String.raw`^function\(a\)\{(?:${STAMP_KEY}=1|if\(${STAMP_KEY}!==1\)return ${STAMP_MARK});return\(([\s\S]*)\)\.call\(this,a\)\}$`), "$1"],
+] as const;
+
+/** @internal exported for tests: a script as the caller wrote it, without the WorldStamp check. */
+export function unstamped(script: string): string {
+  for (const [re, to] of STAMPED) if (re.test(script)) return script.replace(re, to);
+  return script;
+}
+
 /** One isolated world in the page's main frame, plus the frame id it lives in. */
-type WorldCtx = { id: number; frame: string };
+type WorldCtx = { id: number; frame: string; stamp: WorldStamp };
 
 export class IsolatedWorld {
   // Promises, not values: two humanized calls racing on one page (Promise.all of two fills) must share
@@ -98,7 +163,7 @@ export class IsolatedWorld {
         const frame = tree.frameTree.frame.id as string;
         const created = await cdp.send("Page.createIsolatedWorld", { frameId: frame });
         this.frame = frame;
-        return { id: created.executionContextId as number, frame };
+        return { id: created.executionContextId as number, frame, stamp: new WorldStamp() };
       })();
       this.ctx = p;
       p.catch(() => this.drop(p));
@@ -121,15 +186,43 @@ export class IsolatedWorld {
       try {
         const e = await this.ensure();
         world = e.world;
-        return resultValue<T>(await e.cdp.send("Runtime.evaluate", {
-          expression: `(${fnSource})(${JSON.stringify(arg ?? null)})`, contextId: (await world).id, returnByValue: true,
+        const w = await world;
+        const result = await e.cdp.send("Runtime.evaluate", {
+          expression: w.stamp.call(fnSource, JSON.stringify(arg ?? null)), contextId: w.id, returnByValue: true,
           ...(awaitPromise ? { awaitPromise: true } : {}),
-        }));
+        });
+        if (!w.stamp.settle(result)) return resultValue<T>(result);
+        this.drop(world); // the id named another context: make the world again
       } catch {
         this.drop(world);
       }
     }
     return undefined;
+  }
+
+  /** @internal The whole Runtime.evaluate answer for `(fnSource)(argJson)` in the isolated world (a
+   *  promise is awaited), so a caller can tell a thrown script from a value. Rejects when the page
+   *  cannot be reached. */
+  async evaluateRaw(fnSource: string, argJson: string): Promise<any> {
+    let last: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) { // a stale context (navigation) is re-created once
+      let world: Promise<WorldCtx> | undefined;
+      try {
+        const e = await this.ensure();
+        world = e.world;
+        const w = await world;
+        const result = await e.cdp.send("Runtime.evaluate", {
+          expression: w.stamp.call(fnSource, argJson), contextId: w.id, returnByValue: true, awaitPromise: true,
+        });
+        if (!w.stamp.settle(result)) return result;
+        last = new Error("the isolated world was replaced by a navigation");
+        this.drop(world);
+      } catch (err) {
+        last = err;
+        this.drop(world);
+      }
+    }
+    throw last;
   }
 
   /** A raw CDP call on this page's session (DOM reads that run no script), or undefined. */
@@ -199,15 +292,19 @@ export class IsolatedWorld {
       try {
         const e = await this.ensure();
         world = e.world;
-        const obj = (await e.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: (await world).id })).object;
+        const w = await world;
+        const obj = (await e.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: w.id })).object;
+        let result: any;
         try {
-          return resultValue<T>(await e.cdp.send("Runtime.callFunctionOn", {
-            objectId: obj.objectId, functionDeclaration: fnSource, arguments: [{ value: arg ?? null }],
+          result = await e.cdp.send("Runtime.callFunctionOn", {
+            objectId: obj.objectId, functionDeclaration: w.stamp.function(fnSource), arguments: [{ value: arg ?? null }],
             returnByValue: true,
-          }));
+          });
         } finally {
           try { await e.cdp.send("Runtime.releaseObject", { objectId: obj.objectId }); } catch { /* best effort */ }
         }
+        if (!w.stamp.settle(result)) return resultValue<T>(result);
+        this.drop(world); // the id named another context: make the world again
       } catch (err) {
         // A stale world (a navigation destroyed it) is re-created once. A node that is simply gone
         // ("No node with given id") says nothing about the world, which stays.
@@ -263,6 +360,11 @@ export const COVER_RETRY_MS = 2000;
 
 // The reads humanize makes, as functions of one JSON argument (run by IsolatedWorld.evaluate).
 export const ISO_VIEWPORT = "() => [innerWidth, innerHeight]";
+/** ... with the page's scale and where its corner is on the screen: the grid a mouse reports on (pacing.ts
+ * gridOf). The corner comes from the last pointer event itself (kept in the isolated world, where the page cannot
+ * see it; last item 1); before the first one it is worked out from the window's size, whose side and bottom
+ * borders are the same width, which an emulated viewport makes wrong (last item 0). */
+export const ISO_VIEWPORT_GRID = "() => { const g = globalThis; if (!g.__ccPx) { g.__ccPx = [0, 0, 0]; g.addEventListener('pointermove', (e) => { if (e.isTrusted) g.__ccPx = [e.screenX - e.clientX, e.screenY - e.clientY, 1]; }, { capture: true, passive: true }); } const m = g.__ccPx, b = (outerWidth - innerWidth) / 2; return [innerWidth, innerHeight, devicePixelRatio, m[2] ? m[0] : screenX + b, m[2] ? m[1] : screenY + outerHeight - innerHeight - b, m[2]]; }";
 // Resolves once the document has drawn two animation frames (at once after the first time; false after
 // `ms` without them). The engine pointer path walks in the browser without waiting for the page, and a
 // fresh headless browser's first page drew one or two frames, then stalled until something asked for one:

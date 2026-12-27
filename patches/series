@@ -32,6 +32,7 @@
 210-tls-network-persona.patch
 220-no-farble-switch.patch
 900-windows-build-fixes.patch
+901-windows-sdk-26100-build.patch
 905-rc-invoked-guard.patch
 955-webgl-persona-parity.patch
 960-r13-fixes.patch

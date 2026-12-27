@@ -45,7 +45,8 @@ def test_linux_arm64_pin():
     assert a["sums_binary"] == "linux-arm64-chrome"
     # the arm64 file ships from its own release, so it never shares a <cache>/<tag> folder with x64
     assert a["tag"] != PLATFORMS["linux"]["tag"]
-    assert a["version"] == PLATFORMS["linux"]["version"]
+    # there is no open 158 arm64 build: this host keeps the open 151, whatever x64 runs
+    assert a["version"].startswith("151.")
 
 
 def test_macos_pin():

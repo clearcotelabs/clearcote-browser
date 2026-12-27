@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 // Key rollover in humanized typing (mirrors the Python rollover tests). Before it, every character
 // was one press() -- down, dwell, up -- so 0 of 32 keydowns overlapped the previous key (measured on
@@ -87,6 +87,11 @@ const balanced = (events: Ev[]): boolean => {
 };
 
 describe("humanized typing: key rollover", () => {
+  // Exact key sequences: no typing slips here (2 % per letter by default), as in the .NET rollover tests.
+  // A slip that doubles a letter put a second "i" in "Hi!" (failed in CI). humanize-forms.test.ts covers slips.
+  beforeEach(() => { vi.stubEnv("CLEARCOTE_HUMANIZE_TYPO_RATE", "0"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("rolls fast pairs over: a keydown while the previous key is still down", async () => {
     const events = await typeWith(1, "asdf jkl");
     expect(overlaps(events)).toBeGreaterThanOrEqual(1);
@@ -99,10 +104,10 @@ describe("humanized typing: key rollover", () => {
     expect(events.slice(i, i + 4)).toEqual([["down", a], ["down", b], ["up", a], ["up", b]]);
   }, 20_000);
 
-  it("down keys plus press keys, in order, are exactly the input when no typo fired", async () => {
+  it("down keys plus press keys, in order, are exactly the input", async () => {
     const events = await typeWith(1, "asdf jkl");
     const keys = events.filter(([op]) => op === "down" || op === "press").map(([, k]) => k);
-    if (!keys.includes("Backspace")) expect(keys.join("")).toBe("asdf jkl");
+    expect(keys.join("")).toBe("asdf jkl");
     expect(typedValue(events)).toBe("asdf jkl");
   }, 20_000);
 

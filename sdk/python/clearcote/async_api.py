@@ -59,12 +59,18 @@ from .release import RELEASE
 from . import __version__ as __version__  # re-export the package version
 
 from ._hold import press_and_hold_async as press_and_hold
+from ._challenge import IsolatedEvaluateError  # noqa: F401  (re-exported)
+from ._challenge import isolated_evaluate_async as isolated_evaluate
+from ._challenge import wait_for_challenge_async as wait_for_challenge
 
 __all__ = [
     "HumanizeOptions",
     "ClearcoteStrictError",
     "launch",
     "press_and_hold",
+    "isolated_evaluate",
+    "wait_for_challenge",
+    "IsolatedEvaluateError",
     "launch_persistent_context",
     "launch_agent",
     "executable_path",

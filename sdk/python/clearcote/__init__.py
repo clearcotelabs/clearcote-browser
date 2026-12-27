@@ -148,12 +148,16 @@ from .cloud import (
 from ._docker import DockerUnavailableError, docker_requested, launch_docker
 
 from ._hold import press_and_hold
+from ._challenge import IsolatedEvaluateError, isolated_evaluate, wait_for_challenge
 
 __all__ = [
     "launch",
     "HumanizeOptions",
     "ClearcoteStrictError",
     "press_and_hold",
+    "isolated_evaluate",
+    "wait_for_challenge",
+    "IsolatedEvaluateError",
     "Cloud",
     "AsyncCloud",
     "CloudError",
@@ -232,7 +236,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.78.0"
+__version__ = "0.81.0"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
@@ -758,7 +762,7 @@ def _prepare(kwargs):
                                         quiet=quiet, had_chrome_data=noise_dir[1])
         if npp is not None:
             fp["noise_per_profile"] = npp
-        # Persona schema 9 for a new profile folder, the remembered schema for a known one (_schemamode.py).
+        # Persona schema 10 for a new profile folder, the remembered schema for a known one (_schemamode.py).
         ps = resolve_persona_schema(fp.get("persona_schema"), noise_dir[0], exe=exe, args=extra_args,
                                     passthrough=passthrough, quiet=quiet, had_chrome_data=noise_dir[1])
         if ps is not None:

@@ -1,15 +1,58 @@
-diff -u --recursive a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
---- a/components/embedder_support/user_agent_utils.cc	2026-07-20 15:12:24.873716537 +0000
-+++ b/components/embedder_support/user_agent_utils.cc	2026-07-20 15:12:24.981717018 +0000
-@@ -30,6 +30,7 @@
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -26,6 +26,7 @@
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
  #include "components/embedder_support/switches.h"
- #include "components/policy/core/common/policy_pref_names.h"
- #include "components/prefs/pref_service.h"
 +#include "components/ungoogled/ungoogled_switches.h"
  #include "components/version_info/version_info.h"
  #include "net/http/http_util.h"
  #include "third_party/blink/public/common/features.h"
-@@ -217,8 +218,32 @@
+@@ -258,6 +259,21 @@
+ }
+ 
+ std::string GetUserAgentPlatform() {
++const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
++if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
++  std::string platform_value = base::ToLowerASCII(command_line->GetSwitchValueASCII(switches::kFingerprintPlatform));
++
++  // 判断自定义平台
++  if (platform_value == "windows") {
++    return "";
++  } else if (platform_value == "linux") {
++    return "X11; ";
++  } else if (platform_value == "macos") {
++    return "Macintosh; ";
++  } else if (platform_value == "android") {
++    return "Linux; ";
++  }
++}
+ #if BUILDFLAG(IS_WIN)
+   return "";
+ #elif BUILDFLAG(IS_MAC)
+@@ -278,6 +294,21 @@
+ }
+ 
+ std::string GetUnifiedPlatform() {
++const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
++if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
++  std::string platform_value = base::ToLowerASCII(command_line->GetSwitchValueASCII(switches::kFingerprintPlatform));
++
++  if (platform_value == "windows") {
++    return "Windows NT 10.0; Win64; x64";
++  } else if (platform_value == "linux") {
++    return "X11; Linux x86_64";
++  } else if (platform_value == "macos") {
++    return "Macintosh; Intel Mac OS X 10_15_7";
++  } else if (platform_value == "android") {
++    // Frozen Android UA token (Chrome's reduced form), NOT a legacy model UA.
++    return "Linux; Android 10; K";
++  }
++}
+ #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_CHROMEOS)
+   // This constant is only used on Android (desktop) and Linux.
+   constexpr char kUnifiedPlatformChromeOSX64[] = "X11; CrOS x86_64 14541.0.0";
+@@ -448,8 +479,32 @@
  // depending on the Reduce User-Agent reduction phase features.
  std::string GetUserAgentInternal() {
    std::string product = GetProductAndVersion();
@@ -44,7 +87,7 @@ diff -u --recursive a/components/embedder_support/user_agent_utils.cc b/componen
    }
  
  #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
-@@ -227,9 +252,12 @@
+@@ -458,9 +513,12 @@
    }
  #endif
  
@@ -57,55 +100,10 @@ diff -u --recursive a/components/embedder_support/user_agent_utils.cc b/componen
 +  return user_agent;
  }
  
- // Generate random order list based on the input size and seed.
-@@ -281,6 +309,21 @@
- }
- 
- std::string GetUserAgentPlatform() {
-+const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
-+  std::string platform_value = base::ToLowerASCII(command_line->GetSwitchValueASCII(switches::kFingerprintPlatform));
-+
-+  // 判断自定义平台
-+  if (platform_value == "windows") {
-+    return "";
-+  } else if (platform_value == "linux") {
-+    return "X11; ";
-+  } else if (platform_value == "macos") {
-+    return "Macintosh; ";
-+  } else if (platform_value == "android") {
-+    return "Linux; ";
-+  }
-+}
- #if BUILDFLAG(IS_WIN)
-   return "";
- #elif BUILDFLAG(IS_MAC)
-@@ -301,6 +344,21 @@
- }
- 
- std::string GetUnifiedPlatform() {
-+const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
-+  std::string platform_value = base::ToLowerASCII(command_line->GetSwitchValueASCII(switches::kFingerprintPlatform));
-+
-+  if (platform_value == "windows") {
-+    return "Windows NT 10.0; Win64; x64";
-+  } else if (platform_value == "linux") {
-+    return "X11; Linux x86_64";
-+  } else if (platform_value == "macos") {
-+    return "Macintosh; Intel Mac OS X 10_15_7";
-+  } else if (platform_value == "android") {
-+    // Frozen Android UA token (Chrome's reduced form), NOT a legacy model UA.
-+    return "Linux; Android 10; K";
-+  }
-+}
- #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_CHROMEOS)
-   // This constant is only used on Android (desktop) and Linux.
-   constexpr char kUnifiedPlatformChromeOSX64[] = "X11; CrOS x86_64 14541.0.0";
-diff -u --recursive a/content/browser/client_hints/client_hints.cc b/content/browser/client_hints/client_hints.cc
---- a/content/browser/client_hints/client_hints.cc	2026-07-20 15:12:24.889716608 +0000
-+++ b/content/browser/client_hints/client_hints.cc	2026-07-20 15:12:24.985717035 +0000
-@@ -710,6 +710,8 @@
+ }  // namespace
+--- a/content/browser/client_hints/client_hints.cc
++++ b/content/browser/client_hints/client_hints.cc
+@@ -713,6 +713,8 @@
      if (!ua_metadata.has_value())
        ua_metadata = delegate->GetUserAgentMetadata();
  
@@ -114,15 +112,15 @@ diff -u --recursive a/content/browser/client_hints/client_hints.cc b/content/bro
      // The `Sec-CH-UA` client hint is attached to all outgoing requests. This is
      // (intentionally) different than other client hints.
      // It's barred behind ShouldAddClientHints to make sure it's controlled by
-diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc b/third_party/blink/common/user_agent/user_agent_metadata.cc
---- a/third_party/blink/common/user_agent/user_agent_metadata.cc	2026-07-20 15:12:24.905716679 +0000
-+++ b/third_party/blink/common/user_agent/user_agent_metadata.cc	2026-07-20 15:12:24.985717035 +0000
-@@ -6,8 +6,14 @@
+--- a/third_party/blink/common/user_agent/user_agent_metadata.cc
++++ b/third_party/blink/common/user_agent/user_agent_metadata.cc
+@@ -6,9 +6,15 @@
  
  #include <algorithm>
  
 +#include "base/command_line.h"
  #include "base/containers/span.h"
+ #include "base/containers/to_vector.h"
  #include "base/pickle.h"
 +#include "base/strings/string_number_conversions.h"
 +#include "base/strings/string_util.h"
@@ -132,7 +130,7 @@ diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc
  #include "net/http/structured_headers.h"
  #include "third_party/blink/public/common/features.h"
  
-@@ -24,6 +30,74 @@
+@@ -25,6 +31,74 @@
      blink::kXRFormFactor,      blink::kEInkFormFactor,
      blink::kWatchFormFactor};
  
@@ -207,7 +205,7 @@ diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc
  }  // namespace
  
  UserAgentBrandVersion::UserAgentBrandVersion(const std::string& ua_brand,
-@@ -232,4 +306,251 @@
+@@ -237,4 +311,251 @@
           a.ua_metadata_override == b.ua_metadata_override;
  }
  
@@ -459,10 +457,9 @@ diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc
 +}
 +
  }  // namespace blink
-diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc.edgebak b/third_party/blink/common/user_agent/user_agent_metadata.cc.edgebak
---- a/third_party/blink/public/common/user_agent/user_agent_metadata.h	2026-07-20 15:12:24.941716839 +0000
-+++ b/third_party/blink/public/common/user_agent/user_agent_metadata.h	2026-07-20 15:12:24.985717035 +0000
-@@ -106,6 +106,11 @@
+--- a/third_party/blink/public/common/user_agent/user_agent_metadata.h
++++ b/third_party/blink/public/common/user_agent/user_agent_metadata.h
+@@ -99,6 +99,11 @@
  bool BLINK_COMMON_EXPORT operator==(const UserAgentOverride& a,
                                      const UserAgentOverride& b);
  
@@ -474,9 +471,8 @@ diff -u --recursive a/third_party/blink/common/user_agent/user_agent_metadata.cc
  }  // namespace blink
  
  #endif  // THIRD_PARTY_BLINK_PUBLIC_COMMON_USER_AGENT_USER_AGENT_METADATA_H_
-diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
---- a/third_party/blink/renderer/core/execution_context/navigator_base.cc	2026-07-20 15:12:24.945716857 +0000
-+++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc	2026-07-20 15:12:24.993717071 +0000
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
 @@ -4,10 +4,16 @@
  
  #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
@@ -494,8 +490,8 @@ diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigato
  #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
  #include "third_party/blink/renderer/core/probe/core_probes.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
-@@ -24,6 +30,21 @@
- namespace {
+@@ -32,6 +38,21 @@
+ #endif
  
  String GetReducedNavigatorPlatform() {
 +const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -514,9 +510,9 @@ diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigato
 +  }
 +}
  #if BUILDFLAG(IS_ANDROID)
-   return "Linux armv81";
- #elif BUILDFLAG(IS_MAC)
-@@ -72,8 +93,35 @@
+   if (base::android::device_info::is_desktop() ||
+       base::android::device_info::is_xr()) {
+@@ -87,8 +108,35 @@
  unsigned int NavigatorBase::hardwareConcurrency() const {
    if (base::FeatureList::IsEnabled(blink::features::kReducedSystemInfo))
      return 2;
@@ -554,9 +550,8 @@ diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigato
  
    probe::ApplyHardwareConcurrencyOverride(
        probe::ToCoreProbeSink(GetExecutionContext()), hardware_concurrency);
-diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigator_base.h b/third_party/blink/renderer/core/execution_context/navigator_base.h
---- a/third_party/blink/renderer/core/execution_context/navigator_base.h	2026-07-20 15:12:24.977716999 +0000
-+++ b/third_party/blink/renderer/core/execution_context/navigator_base.h	2026-07-20 15:12:25.001717106 +0000
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.h
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.h
 @@ -59,6 +59,15 @@
   protected:
    ExecutionContext* GetUAExecutionContext() const override;
@@ -573,9 +568,8 @@ diff -u --recursive a/third_party/blink/renderer/core/execution_context/navigato
  };
  
  }  // namespace blink
-diff -u --recursive a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
---- a/third_party/blink/renderer/core/frame/navigator.cc	2026-07-20 15:12:24.949716875 +0000
-+++ b/third_party/blink/renderer/core/frame/navigator.cc	2026-07-20 15:12:24.985717035 +0000
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
 @@ -21,6 +21,9 @@
   *  MA 02110-1301, USA
   */
@@ -586,8 +580,8 @@ diff -u --recursive a/third_party/blink/renderer/core/frame/navigator.cc b/third
  #include "third_party/blink/renderer/core/frame/navigator.h"
  
  #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
-@@ -56,6 +59,22 @@
- }
+@@ -40,6 +43,22 @@
+ Navigator::Navigator(ExecutionContext* context) : NavigatorBase(context) {}
  
  String Navigator::platform() const {
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -606,10 +600,10 @@ diff -u --recursive a/third_party/blink/renderer/core/frame/navigator.cc b/third
 +    }
 +  }
 +
-   // TODO(955620): Consider changing devtools overrides to only allow overriding
-   // the platform with a frozen platform to distinguish between
-   // mobile and desktop when ReduceUserAgent is enabled.
-@@ -98,9 +117,6 @@
+   if (!DomWindow())
+     return NavigatorBase::platform();
+   const String& platform_override =
+@@ -79,9 +98,6 @@
  }
  
  bool Navigator::webdriver() const {
@@ -619,10 +613,9 @@ diff -u --recursive a/third_party/blink/renderer/core/frame/navigator.cc b/third
    bool automation_enabled = false;
    probe::ApplyAutomationOverride(GetExecutionContext(), automation_enabled);
    return automation_enabled;
-diff -u --recursive a/third_party/blink/renderer/core/frame/navigator_ua.cc b/third_party/blink/renderer/core/frame/navigator_ua.cc
---- a/third_party/blink/renderer/core/frame/navigator_ua.cc	2026-07-20 15:12:24.965716946 +0000
-+++ b/third_party/blink/renderer/core/frame/navigator_ua.cc	2026-07-20 15:12:24.985717035 +0000
-@@ -19,6 +19,9 @@
+--- a/third_party/blink/renderer/core/frame/navigator_ua.cc
++++ b/third_party/blink/renderer/core/frame/navigator_ua.cc
+@@ -18,6 +18,9 @@
      return ua_data;
  
    UserAgentMetadata metadata = GetUserAgentMetadata();
@@ -632,10 +625,9 @@ diff -u --recursive a/third_party/blink/renderer/core/frame/navigator_ua.cc b/th
    ua_data->SetBrandVersionList(metadata.brand_version_list);
    ua_data->SetMobile(metadata.mobile);
    ua_data->SetPlatform(String::FromUtf8(metadata.platform),
-diff -u --recursive a/third_party/blink/renderer/core/loader/frame_fetch_context.cc b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
---- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc	2026-07-20 15:12:24.969716964 +0000
-+++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc	2026-07-20 15:12:24.985717035 +0000
-@@ -43,6 +43,7 @@
+--- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
++++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
+@@ -42,6 +42,7 @@
  #include "base/memory/scoped_refptr.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
@@ -643,7 +635,7 @@ diff -u --recursive a/third_party/blink/renderer/core/loader/frame_fetch_context
  #include "build/build_config.h"
  #include "mojo/public/cpp/bindings/associated_remote.h"
  #include "net/http/structured_headers.h"
-@@ -733,6 +734,8 @@
+@@ -734,6 +735,8 @@
  
    // Only send User Agent hints if the info is available
    if (ua) {

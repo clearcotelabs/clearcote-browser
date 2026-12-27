@@ -64,7 +64,7 @@ band for the heap. Both switches are forwarded to renderers.
  constexpr std::array<WeightedEntry<WebGLGPU>, 3> kWebGLGPUs = {{
      {{"Google Inc. (Intel)",
        "ANGLE (Intel, Intel(R) UHD Graphics 770 (0xA780) Direct3D11 vs_5_0 "
-@@ -486,6 +515,62 @@
+@@ -476,6 +505,62 @@
    return kActive;
  }
  
@@ -127,7 +127,7 @@ band for the heap. Both switches are forwarded to renderers.
  uint64_t PersonaSeedFromString(const std::string& raw) {
    uint64_t parsed = 0;
    if (base::StringToUint64(raw, &parsed)) {
-@@ -611,23 +696,56 @@
+@@ -601,23 +686,56 @@
    }
    std::discrete_distribution<size_t> tier_dist(tier_weights.begin(),
                                                 tier_weights.end());
@@ -198,7 +198,7 @@ band for the heap. Both switches are forwarded to renderers.
  
    // Default Windows voice set (closes the getVoices()=0 tell); a profile overrides.
    p.voices = {
-@@ -845,6 +963,11 @@
+@@ -835,6 +953,11 @@
      if (p.webgpu_vendor.empty()) p.webgpu_vendor = cc_v;
      if (p.webgpu_architecture.empty()) p.webgpu_architecture = cc_a;
    }
@@ -225,8 +225,8 @@ band for the heap. Both switches are forwarded to renderers.
 +  unsigned hw_tier = 0;
  
    // ---- Identity ----
-   unsigned chrome_major_version = 151;
-@@ -286,6 +293,26 @@
+   unsigned chrome_major_version = 158;
+@@ -278,6 +285,26 @@
  // --fingerprint: they need a seed, not a persona.
  COMPONENT_EXPORT(UNGOOGLED) bool PersonaActive();
  
@@ -354,7 +354,7 @@ band for the heap. Both switches are forwarded to renderers.
 +++ b/components/ungoogled/persona_validator.h
 @@ -52,6 +52,9 @@
    PersonaPlatform platform = PersonaPlatform::kUnset;
-   // Engine major (151 for this tree). 0 skips the engine-version check.
+   // Engine major (158 for this tree). 0 skips the engine-version check.
    unsigned engine_major = 0;
 +  // Whether this launch declared a real GPU backend or a canvas bridge (schema-2 personas may
 +  // only claim a discrete GPU when it did).
@@ -392,7 +392,7 @@ band for the heap. Both switches are forwarded to renderers.
  #endif  // THIRD_PARTY_UNGOOGLED_FINGERPRINTING_SWITCHES_H_
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -3936,6 +3936,8 @@
+@@ -4009,6 +4009,8 @@
        switches::kCanvasBridgeAllow,
        switches::kCanvasBridgeDeny,
        switches::kCanvasBridgeFallback,

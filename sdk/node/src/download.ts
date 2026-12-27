@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import extract from "./unzip.js";
 import { extractTarXz } from "./untarxz.js";
-import { RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
+import { PLATFORMS, RELEASE, REPO, SIGNING_KEY_FPR, platformRelease, proPlatformKey, openPlatformKey, type CatalogPlatformKey, CATALOG_URL, CATALOG_FALLBACK, type ReleaseInfo, type Catalog, type CatalogBuild } from "./release.js";
 import { licenseUserAgent, proLookupRoute, withPrimaryFallback } from "./license.js";
 import { ProManifestError, defaultProLauncher, verifyProManifest } from "./promanifest.js";
 
@@ -415,14 +415,16 @@ export async function gpgVerifyAsync(
   const keyPath = path.join(home, "key.asc");
   const sumsPath = path.join(home, "SHA256SUMS.txt");
   const ascPath = path.join(home, "SHA256SUMS.txt.asc");
-  const gpg = (args: string[]) => spawnSync("gpg", ["--homedir", home, "--batch", ...args], { encoding: "utf8" });
+  // Run inside the keyring folder with relative names: Git for Windows' newer gpg (2.4) reads "C:\..." as a
+  // relative path, so a full Windows path finds no keyring and every release looks badly signed.
+  const gpg = (args: string[]) => spawnSync("gpg", ["--homedir", ".", "--batch", ...args], { encoding: "utf8", cwd: home });
   try {
     writeFileSync(sumsPath, Buffer.from(sumsBody, "utf8"));
     await fetchToFile(rel.keyUrl, keyPath);
     await fetchToFile(rel.ascUrl, ascPath);
     // The import's exit code is not used: Git for Windows' gpg exits 2 ("can't connect to the agent")
     // on a throwaway --homedir even though the key IS imported. The fingerprint check below decides.
-    gpg(["--import", keyPath]);
+    gpg(["--import", "key.asc"]);
     const shown = gpg(["--with-colons", "--fingerprint"]);
     const fprs = (shown.stdout || "")
       .split(/\r?\n/)
@@ -432,7 +434,7 @@ export async function gpgVerifyAsync(
       log(quiet, `auto-update: signing key fingerprint mismatch (expected ${SIGNING_KEY_FPR})`);
       return "failed";
     }
-    const verified = gpg(["--status-fd", "1", "--verify", ascPath, sumsPath]);
+    const verified = gpg(["--status-fd", "1", "--verify", "SHA256SUMS.txt.asc", "SHA256SUMS.txt"]);
     return validsigBy(verified.stdout || "", SIGNING_KEY_FPR) ? "ok" : "failed";
   } catch {
     return "failed";
@@ -1581,6 +1583,23 @@ export function isProRevisionSelector(selector: string | undefined): boolean {
 }
 
 /**
+ * `builds` plus this SDK's pinned open build, when the catalog lists only the PRO build of that major.
+ * For keyless callers only: without it version "158" says "PRO build" although the default launch runs the
+ * open 158. With a licence key the catalog is used as it is, so version "158" stays the PRO build.
+ */
+function withPinnedOpenBuild(builds: CatalogBuild[], freePlat: CatalogPlatformKey): CatalogBuild[] {
+  const pin = PLATFORMS[freePlat === "windows" ? "win32" : freePlat === "macos" ? "darwin" : freePlat];
+  const major = Number(pin.version.split(".")[0]);
+  const same = builds.filter((b) => b.major === major);
+  if (!same.length || same.some((b) => (b.tier || "free") === "free")) return builds;
+  const { asset, url, sha256, exeSha256, size, archive, binary } = pin;
+  return [...builds, {
+    major, version: pin.version, tier: "free", tag: pin.tag,
+    platforms: { [freePlat]: { asset, url, sha256, exeSha256, size, archive, binary } },
+  }];
+}
+
+/**
  * Resolve a version selector against the public catalog, VALIDATING that it exists (and is reachable
  * for this tier) BEFORE any download — so a bad request fails fast with a helpful message instead of
  * getting stuck. `selector` may be a bare major ("150"), an exact version, or "latest". Throws when
@@ -1594,7 +1613,8 @@ export async function resolveVersion(selector: string, hasLicense: boolean, quie
   const freePlat = openPlatformKey() ?? plat;
   const key = (b: CatalogBuild): CatalogPlatformKey => ((b.tier || "free") === "pro" ? plat : freePlat);
   const cat = catalog ?? (await fetchCatalog(quiet)); // a given catalog (the bundled one): no network
-  const builds = cat.builds.filter((b) => b.platforms[key(b)]);
+  const listed = cat.builds.filter((b) => b.platforms[key(b)]);
+  const builds = hasLicense ? listed : withPinnedOpenBuild(listed, freePlat);
   const sel = String(selector || "").trim();
 
   let cands: CatalogBuild[];

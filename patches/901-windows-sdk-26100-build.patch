@@ -1,0 +1,84 @@
+clearcote: build the Windows target with Windows SDK 10.0.26100 (build fix only).
+
+Chromium now targets SDK 10.0.28000: it sets NTDDI_WIN11_BR and its Windows haptics backend uses
+WinRT interfaces that only that SDK declares. The cross toolchain that scripts/03-windows-sdk.sh
+assembles has 10.0.26100. This patch lowers the target level to NTDDI_WIN11_GE and leaves the haptics
+backend out; WebHaptics is an experimental feature that is off by default. Drop this patch when the
+toolchain moves to SDK 10.0.28000.
+
+--- a/base/win/windows_version.cc
++++ b/base/win/windows_version.cc
+@@ -27,8 +27,9 @@
+ #error VS 2017 Update 3.2 or higher is required
+ #endif
+ 
+-#if !defined(NTDDI_WIN11_BR)
+-#error Windows 10.0.28000.0 SDK or higher required.
++// clearcote: built with SDK 10.0.26100, see build/config/win/BUILD.gn.
++#if !defined(NTDDI_WIN11_GE)
++#error Windows 10.0.26100.0 SDK or higher required.
+ #endif
+ 
+ namespace base {
+--- a/build/config/win/BUILD.gn
++++ b/build/config/win/BUILD.gn
+@@ -307,7 +307,9 @@
+ # manually override this config for their compiles.
+ config("winver") {
+   defines = [
+-    "NTDDI_VERSION=NTDDI_WIN11_BR",
++    # clearcote: the cross toolchain (scripts/03-windows-sdk.sh) has SDK 10.0.26100, whose
++    # newest level is GE. An undefined level would evaluate to 0 in windows.h.
++    "NTDDI_VERSION=NTDDI_WIN11_GE",
+ 
+     # We can't say `=_WIN32_WINNT_WIN10` here because some files do
+     # `#if WINVER < 0x0600` without including windows.h before,
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -3014,9 +3014,6 @@
+       "file_system_access/file_path_watcher/file_path_watcher_win.cc",
+       "font_access/font_enumeration_data_source_win.cc",
+       "font_access/font_enumeration_data_source_win.h",
+-      "haptics/haptics_manager_impl_win.cc",
+-      "haptics/haptics_manager_impl_win.h",
+-      "haptics/haptics_waveforms_statics3_win.h",
+       "installedapp/fetch_related_win_apps_task.cc",
+       "installedapp/fetch_related_win_apps_task.h",
+       "installedapp/native_win_app_fetcher.h",
+--- a/content/browser/haptics/haptics_service_impl.cc
++++ b/content/browser/haptics/haptics_service_impl.cc
+@@ -16,10 +16,6 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
+ 
+-#if BUILDFLAG(IS_WIN)
+-#include "content/browser/haptics/haptics_manager_impl_win.h"
+-#endif
+-
+ namespace content {
+ 
+ namespace {
+@@ -33,11 +29,9 @@
+   if (GetTestFactory()) {
+     return GetTestFactory().Run();
+   }
+-#if BUILDFLAG(IS_WIN)
+-  return std::make_unique<HapticsManagerImplWin>();
+-#else
++  // clearcote: the Windows backend needs SDK 10.0.28000. Without a manager, effects are
++  // dropped, as on Linux and macOS.
+   return nullptr;
+-#endif
+ }
+ 
+ }  // namespace
+--- a/content/test/BUILD.gn
++++ b/content/test/BUILD.gn
+@@ -3610,7 +3610,6 @@
+       "../app/sandbox_helper_win_unittest.cc",
+       "../browser/child_process_sandbox_support_win_unittest.cc",
+       "../browser/device_posture/device_posture_registry_watcher_win_unittest.cc",
+-      "../browser/haptics/haptics_manager_impl_win_unittest.cc",
+       "../browser/media/media_interface_proxy_unittest.cc",
+       "../browser/renderer_host/direct_manipulation_test_helper_win.cc",
+       "../browser/renderer_host/direct_manipulation_test_helper_win.h",

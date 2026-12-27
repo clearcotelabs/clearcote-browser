@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Clearcote;
@@ -18,6 +20,13 @@ namespace Clearcote;
 /// it. <see cref="EvaluateAsync"/> returns null when the read is impossible (no CDP session, page closed,
 /// a navigation mid-call); callers fall back to their safe default, never to the page world.</para>
 ///
+/// <para>A context id is only a number, and a navigation into a new renderer process starts the
+/// numbering again: the id kept from the old document can then name another live context -- measured
+/// 2026-12-26 on r79, a child frame's MAIN world (first read on site A, then a cross-site page with two
+/// same-site frames: the read answered from the frame, and the frame's hooked querySelector counted it).
+/// So every script sent here first proves the world is ours (<see cref="WorldStamp"/>); a context that
+/// cannot is dropped and made again.</para>
+///
 /// <para>Mirrors sdk/python/clearcote/_isolated.py and sdk/node/src/isolated.ts.</para>
 public sealed class IsolatedWorld
 {
@@ -25,6 +34,7 @@ public sealed class IsolatedWorld
     private readonly IPage _page;
     private ICDPSession? _cdp;
     private int? _ctx;
+    private WorldStamp? _stamp;
     private string? _frame;
 
     private IsolatedWorld(IPage page) => _page = page;
@@ -41,6 +51,7 @@ public sealed class IsolatedWorld
             _frame = tree!.Value.GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString();
             var created = await _cdp.SendAsync("Page.createIsolatedWorld",
                 new Dictionary<string, object> { ["frameId"] = _frame! }).ConfigureAwait(false);
+            _stamp = new WorldStamp();
             _ctx = created!.Value.GetProperty("executionContextId").GetInt32();
         }
     }
@@ -64,13 +75,15 @@ public sealed class IsolatedWorld
             try
             {
                 await EnsureAsync().ConfigureAwait(false);
+                var (stamp, ctx) = (_stamp!, _ctx!.Value);
                 var r = await _cdp!.SendAsync("Runtime.evaluate", new Dictionary<string, object>
                 {
-                    ["expression"] = $"({fnSource})({JsonSerializer.Serialize(arg)})",
-                    ["contextId"] = _ctx!.Value,
+                    ["expression"] = stamp.Call(fnSource, JsonSerializer.Serialize(arg)),
+                    ["contextId"] = ctx,
                     ["returnByValue"] = true,
                 }).ConfigureAwait(false);
-                return Value(r);
+                if (!stamp.Settle(r)) return Value(r);
+                if (_ctx == ctx) _ctx = null;   // the id named another context: make the world again
             }
             catch (Exception)
             {
@@ -88,14 +101,16 @@ public sealed class IsolatedWorld
             try
             {
                 await EnsureAsync().ConfigureAwait(false);
+                var (stamp, ctx) = (_stamp!, _ctx!.Value);
                 var r = await _cdp!.SendAsync("Runtime.evaluate", new Dictionary<string, object>
                 {
-                    ["expression"] = $"({fnSource})({JsonSerializer.Serialize(arg)})",
-                    ["contextId"] = _ctx!.Value,
+                    ["expression"] = stamp.Call(fnSource, JsonSerializer.Serialize(arg)),
+                    ["contextId"] = ctx,
                     ["returnByValue"] = true,
                     ["awaitPromise"] = true,
                 }).ConfigureAwait(false);
-                return Value(r);
+                if (!stamp.Settle(r)) return Value(r);
+                if (_ctx == ctx) _ctx = null;   // the id named another context: make the world again
             }
             catch (Exception)
             {
@@ -103,6 +118,37 @@ public sealed class IsolatedWorld
             }
         }
         return null;
+    }
+
+    /// The whole Runtime.evaluate answer for <c>(fnSource)(argJson)</c> in the isolated world (a promise is
+    /// awaited), so a caller can tell a thrown script from a value. Throws when the page cannot be reached.
+    internal async Task<JsonElement> EvaluateRawAsync(string fnSource, string argJson)
+    {
+        Exception? last = null;
+        for (int attempt = 0; attempt < 2; attempt++)   // a stale context (navigation) is re-created once
+        {
+            try
+            {
+                await EnsureAsync().ConfigureAwait(false);
+                var (stamp, ctx) = (_stamp!, _ctx!.Value);
+                var r = await _cdp!.SendAsync("Runtime.evaluate", new Dictionary<string, object>
+                {
+                    ["expression"] = stamp.Call(fnSource, argJson),
+                    ["contextId"] = ctx,
+                    ["returnByValue"] = true,
+                    ["awaitPromise"] = true,
+                }).ConfigureAwait(false);
+                if (!stamp.Settle(r)) return r?.Clone() ?? default;
+                last = new InvalidOperationException("the isolated world was replaced by a navigation");
+                if (_ctx == ctx) _ctx = null;
+            }
+            catch (Exception e)
+            {
+                last = e;
+                _ctx = null;
+            }
+        }
+        throw last!;
     }
 
     /// A raw CDP call on this page's session (DOM reads that run no script), or null when it fails.
@@ -230,21 +276,22 @@ public sealed class IsolatedWorld
             try
             {
                 await EnsureAsync().ConfigureAwait(false);
+                var (stamp, ctx) = (_stamp!, _ctx!.Value);
                 var resolved = await _cdp!.SendAsync("DOM.resolveNode", new Dictionary<string, object>
                 {
-                    ["backendNodeId"] = backendNodeId, ["executionContextId"] = _ctx!.Value,
+                    ["backendNodeId"] = backendNodeId, ["executionContextId"] = ctx,
                 }).ConfigureAwait(false);
                 var objectId = resolved!.Value.GetProperty("object").GetProperty("objectId").GetString()!;
+                JsonElement? r;
                 try
                 {
-                    var r = await _cdp.SendAsync("Runtime.callFunctionOn", new Dictionary<string, object>
+                    r = await _cdp.SendAsync("Runtime.callFunctionOn", new Dictionary<string, object>
                     {
                         ["objectId"] = objectId,
-                        ["functionDeclaration"] = fnSource,
+                        ["functionDeclaration"] = stamp.Function(fnSource),
                         ["arguments"] = new object[] { new Dictionary<string, object?> { ["value"] = arg } },
                         ["returnByValue"] = true,
                     }).ConfigureAwait(false);
-                    return Value(r);
                 }
                 finally
                 {
@@ -255,6 +302,8 @@ public sealed class IsolatedWorld
                     }
                     catch (Exception) { /* best effort */ }
                 }
+                if (!stamp.Settle(r)) return Value(r);
+                if (_ctx == ctx) _ctx = null;   // the id named another context: make the world again
             }
             catch (Exception)
             {
@@ -266,6 +315,12 @@ public sealed class IsolatedWorld
 
     // The reads humanize makes, as functions of one JSON argument.
     internal const string Viewport = "() => [innerWidth, innerHeight]";
+
+    /// <summary>... with the page's scale and where its corner is on the screen: the grid a mouse reports on
+    /// (<see cref="Pacing.SnapPx"/>). The corner comes from the last pointer event itself (kept in the isolated world,
+    /// where the page cannot see it; last item 1); before the first one it is worked out from the window's size, whose
+    /// side and bottom borders are the same width, which an emulated viewport makes wrong (last item 0).</summary>
+    internal const string ViewportGrid = "() => { const g = globalThis; if (!g.__ccPx) { g.__ccPx = [0, 0, 0]; g.addEventListener('pointermove', (e) => { if (e.isTrusted) g.__ccPx = [e.screenX - e.clientX, e.screenY - e.clientY, 1]; }, { capture: true, passive: true }); } const m = g.__ccPx, b = (outerWidth - innerWidth) / 2; return [innerWidth, innerHeight, devicePixelRatio, m[2] ? m[0] : screenX + b, m[2] ? m[1] : screenY + outerHeight - innerHeight - b, m[2]]; }";
     // Two animation frames, at most `ms` (remembered per document): the engine walks without waiting for the page,
     // and what it walks into a page that has not drawn yet is lost (a fresh headless browser's first page, SC 216).
     internal const string Frames = @"(ms) => window.__ccFramed ? true : new Promise((done) => {
@@ -496,4 +551,64 @@ public sealed class IsolatedWorld
     internal const string ScrollBy = @"(d) => { const x = scrollX, y = scrollY;
   scrollBy({ left: d[0], top: d[1], behavior: 'instant' });
   return [scrollX - x, scrollY - y]; }";
+}
+
+/// Proof that a cached context id still names the world this SDK created.
+///
+/// <para>The first script sent to a new world sets a random global there; every later one runs only if
+/// that global is present and otherwise answers <see cref="Mark"/>. Any other context -- the page's own
+/// world, a frame's, another isolated world -- lacks the global, so a reused id is noticed before
+/// anything of the caller's runs in it. No extra CDP call, and nothing the page can read: the global
+/// lives in the isolated world, and the check in a foreign world is one read of an undefined property.</para>
+///
+/// <para>The check sits where the ARGUMENT is evaluated, which is before the function is called:
+/// <c>(fn)(globalThis[key]===1 ? arg : throw mark)</c>. The script still begins with <c>(fn)(</c>.</para>
+internal sealed class WorldStamp
+{
+    internal string Key { get; } = "__cc" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+    internal string Mark => "clearcote-stale-world:" + Key;
+    internal bool Placed { get; private set; }
+
+    /// <c>(fnSource)(arg)</c> with the check in the argument; <paramref name="argJson"/> is the argument as JSON text.
+    internal string Call(string fnSource, string argJson) => Placed
+        ? $"({fnSource})(globalThis[\"{Key}\"]===1?{argJson}:(()=>{{throw \"{Mark}\"}})())"
+        : $"({fnSource})((globalThis[\"{Key}\"]=1,{argJson}))";
+
+    /// <paramref name="fnSource"/> (a <c>function (arg) { ... }</c> called on a node), guarded.
+    internal string Function(string fnSource)
+    {
+        var check = Placed ? $"if(globalThis[\"{Key}\"]!==1)return \"{Mark}\"" : $"globalThis[\"{Key}\"]=1";
+        return $"function(a){{{check};return({fnSource}).call(this,a)}}";
+    }
+
+    /// Read a Runtime.evaluate / callFunctionOn answer: true when it came from a foreign context (drop
+    /// the world). A clean answer from a new world means the global is now in place.
+    internal bool Settle(JsonElement? answer)
+    {
+        if (answer is not { ValueKind: JsonValueKind.Object } r) return false;
+        bool IsMark(JsonElement holder) => holder.ValueKind == JsonValueKind.Object
+            && holder.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String && v.GetString() == Mark;
+        if (r.TryGetProperty("result", out var result) && IsMark(result)) return true;
+        if (r.TryGetProperty("exceptionDetails", out var details))
+            return details.ValueKind == JsonValueKind.Object && details.TryGetProperty("exception", out var ex) && IsMark(ex);
+        Placed = true;
+        return false;
+    }
+
+    private const string KeyRe = @"globalThis\[""__cc[0-9a-f]{16}""\]";
+    private const string MarkRe = @"""clearcote-stale-world:__cc[0-9a-f]{16}""";
+    private static readonly (Regex Re, string To)[] Forms =
+    {
+        (new Regex(@"\(\(" + KeyRe + @"=1,([\s\S]*)\)\)$"), "($1)"),
+        (new Regex(@"\(" + KeyRe + @"===1\?([\s\S]*):\(\(\)=>\{throw " + MarkRe + @"\}\)\(\)\)$"), "($1)"),
+        (new Regex(@"^function\(a\)\{(?:" + KeyRe + @"=1|if\(" + KeyRe + @"!==1\)return " + MarkRe + @");return\(([\s\S]*)\)\.call\(this,a\)\}$"), "$1"),
+    };
+
+    /// For tests: a script as the caller wrote it, without the check.
+    internal static string Unstamped(string script)
+    {
+        foreach (var (re, to) in Forms)
+            if (re.IsMatch(script)) return re.Replace(script, to);
+        return script;
+    }
 }

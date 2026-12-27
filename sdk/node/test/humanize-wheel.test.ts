@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { attachHumanize } from "../src/humanize.js";
-import { ISO_PLATFORM, ISO_VIEWPORT } from "../src/isolated.js";
+import { ISO_PLATFORM, ISO_VIEWPORT, ISO_VIEWPORT_GRID } from "../src/isolated.js";
 
 // Humanized wheel = whole notches of the persona platform's size (mirrors the Python
 // test_humanize wheel tests). Before this, one scroll of 100 was 5 CDP wheel events of
@@ -21,6 +21,7 @@ const fakePage = (platform: string | null) => {
         evals.push(params.expression);
         if (params.expression.startsWith(`(${ISO_PLATFORM})`)) return { result: { value: platform } };
         if (params.expression.startsWith(`(${ISO_VIEWPORT})`)) return { result: { value: [1280, 800] } };
+        if (params.expression.startsWith(`(${ISO_VIEWPORT_GRID})`)) return { result: { value: [1280, 800, 1] } };
       }
       throw new Error(method);
     },

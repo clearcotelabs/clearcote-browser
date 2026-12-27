@@ -8,7 +8,7 @@ import pytest
 
 import clearcote._humanize_async as H
 import clearcote._pacing as PACING
-from clearcote._isolated import CSS_BOX, FRAMES, PLATFORM, VIEWPORT
+from clearcote._isolated import CSS_BOX, FRAMES, PLATFORM, VIEWPORT, VIEWPORT_GRID
 try:
     from clearcote._isolated import MOVE_OFF_SAFE
 except ImportError:   # 0.67.1: no eager move-off
@@ -47,6 +47,9 @@ def clock(monkeypatch):
         c.now += max(0.0, s or 0)
         await _real_sleep(0)
     monkeypatch.setattr(asyncio, "sleep", vsleep)
+    c.dwells = []   # when each dwell starts
+    plan = H.plan_dwell
+    monkeypatch.setattr(H, "plan_dwell", lambda *a: (c.dwells.append(c.now), plan(*a))[1])
     monkeypatch.setenv("CLEARCOTE_HUMANIZE_ENGINE_CLICKS", "off")
     return c
 
@@ -56,7 +59,7 @@ class World:
         self.page = page
 
     async def evaluate(self, fn, arg=None, await_promise=False):
-        if fn == VIEWPORT:
+        if fn in (VIEWPORT, VIEWPORT_GRID):
             return [1280, 800]
         if TEXT_LENGTH is not None and fn == TEXT_LENGTH:
             return self.page.text_len
@@ -207,12 +210,12 @@ def test_async_hover_dwells_on_arrival_inside_the_box(clock, seed):
         await p.hover("#t")
         end = clock.now
         mv = moves(p, t0)
-        arrive = max(i for i, e in enumerate(mv) if float(e[2]).is_integer() and float(e[3]).is_integer())
-        _, ta, ax, ay = mv[arrive]
-        rest = mv[arrive + 1:]
-        assert len(rest) >= 3, f"{len(rest)} samples after arrival"
+        n = sum(1 for e in mv if e[1] <= clock.dwells[-1])   # up to the glide's arrival
+        _, ta, ax, ay = mv[n - 1]
+        rest = mv[n:]
+        # drift under a pixel is not reported (test_humanize_pixels): a resting hand may send nothing at all
         for _, _, x, y in rest:
-            assert math.hypot(x - ax, y - ay) <= 3.0 + 1e-9
+            assert math.hypot(x - ax, y - ay) <= 4.5   # 3 px, both ends sent on whole pixels
             assert BOX["x"] < x < BOX["x"] + BOX["width"] and BOX["y"] < y < BOX["y"] + BOX["height"]
         assert 150.0 <= (end - ta) * 1000.0 <= 900.0
     asyncio.run(go())
@@ -234,7 +237,7 @@ def test_async_move_off_ratio_and_band(clock, seed):
                 off += 1
                 assert 200.0 <= (mv[0][1] - t_up) * 1000.0 <= 705.0
                 d = math.hypot(mv[-1][2] - x, mv[-1][3] - y)
-                assert 12.0 <= d <= 200.0 + 1e-6 and mv[-1][3] > y
+                assert 11.25 <= d <= 200.75 and mv[-1][3] > y
             clock.sleep(0.05)
         assert 0.60 <= off / 40 <= 0.85, off / 40
     asyncio.run(go())

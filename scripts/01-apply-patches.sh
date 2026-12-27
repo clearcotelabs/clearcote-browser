@@ -32,7 +32,10 @@ python3 "$PATCHES_PY" apply "$SRC" "$UG/patches"
 
 # 2. ungoogled-chromium-windows overlay (both targets — see the header)
 echo "  applying: ungoogled-chromium-windows overlay"
-python3 "$PATCHES_PY" apply "$SRC" "$UGW/patches"
+# windows-fix-typescript-lib-dom edits the compiler a WINDOWS host downloads; this host is Linux.
+UGWP="$WORK/ugw-patches-linuxhost"; rm -rf "$UGWP"; cp -a "$UGW/patches" "$UGWP"
+sed -i '/windows-fix-typescript-lib-dom.patch/d' "$UGWP/series"
+python3 "$PATCHES_PY" apply "$SRC" "$UGWP"
 
 # 3. Clearcote patch set, in patches/series order (-p1), both targets.
 echo "  applying: Clearcote patch set (patches/series, target=$TARGET)"

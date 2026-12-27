@@ -1,14 +1,14 @@
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
-@@ -933,6 +933,7 @@
+@@ -856,6 +856,7 @@
      "devtools/protocol/background_service_handler.h",
      "devtools/protocol/browser_handler.cc",
      "devtools/protocol/browser_handler.h",
 +    "devtools/protocol/humanized_cursor_overlay_mac.h",
+     "devtools/protocol/debugger_handler.cc",
+     "devtools/protocol/debugger_handler.h",
      "devtools/protocol/device_access_handler.cc",
-     "devtools/protocol/device_access_handler.h",
-     "devtools/protocol/device_orientation_handler.cc",
-@@ -1208,6 +1209,7 @@
+@@ -1119,6 +1120,7 @@
      "host_zoom_level_context.h",
      "host_zoom_map_impl.cc",
      "host_zoom_map_impl.h",
@@ -16,7 +16,7 @@
      "idle/idle_manager_impl.cc",
      "idle/idle_manager_impl.h",
      "image_capture/image_capture_impl.cc",
-@@ -2886,6 +2888,8 @@
+@@ -2711,6 +2713,8 @@
          [ "file_system_access/file_path_watcher/file_path_watcher_stub.cc" ]
  
      sources += [
@@ -27,9 +27,9 @@
        "../app_shim_remote_cocoa/popup_window_mac.mm",
 --- a/content/browser/devtools/protocol/browser_handler.cc
 +++ b/content/browser/devtools/protocol/browser_handler.cc
-@@ -32,6 +32,24 @@
- #include "content/browser/devtools/devtools_agent_host_impl.h"
+@@ -35,6 +35,24 @@
  #include "content/browser/devtools/devtools_manager.h"
+ #include "content/browser/devtools/devtools_session.h"
  #include "content/browser/devtools/protocol/devtools_download_manager_delegate.h"
 +#include <map>
 +
@@ -49,10 +49,10 @@
 +#if BUILDFLAG(IS_MAC)
 +#include "content/browser/devtools/protocol/humanized_cursor_overlay_mac.h"
 +#endif
+ #include "content/browser/global_privacy_control_util.h"
  #include "content/browser/gpu/gpu_process_host.h"
- #include "content/browser/interest_group/interest_group_manager_impl.h"
  #include "content/browser/permissions/permission_controller_impl.h"
-@@ -704,6 +722,515 @@
+@@ -756,6 +774,515 @@
    return Response::Success();
  }
  
@@ -565,14 +565,14 @@
 +          std::move(callback)));
 +}
 +
- void BrowserHandler::AddPrivacySandboxCoordinatorKeyConfig(
-     const std::string& in_api,
-     const std::string& in_coordinator_origin,
+ void BrowserHandler::OnDownloadUpdated(download::DownloadItem* item) {
+   std::string state;
+   std::optional<std::string> maybe_file_path;
 --- a/content/browser/devtools/protocol/browser_handler.h
 +++ b/content/browser/devtools/protocol/browser_handler.h
-@@ -101,6 +101,29 @@
-   Response Crash() override;
-   Response CrashGpuProcess() override;
+@@ -109,6 +109,29 @@
+   Response GetGlobalPrivacyControl(bool* out_gpc) override;
+   Response SetGlobalPrivacyControl(bool in_gpc, bool* out_gpc) override;
  
 +  // Lightweight-fork: humanized click via internal WebMouseEvent dispatch.
 +  void HumanizedClick(const std::string& in_target_id,
@@ -597,9 +597,9 @@
 +                    std::optional<std::string> in_plan_json,
 +                    std::unique_ptr<AgentRunTaskCallback> callback) override;
 +
-   void AddPrivacySandboxCoordinatorKeyConfig(
-       const std::string& in_api,
-       const std::string& in_coordinator_origin,
+   // DownloadItem::Observer overrides
+   void OnDownloadUpdated(download::DownloadItem* item) override;
+   void OnDownloadDestroyed(download::DownloadItem* item) override;
 --- /dev/null
 +++ b/content/browser/devtools/protocol/humanized_cursor_overlay_mac.h
 @@ -0,0 +1,37 @@
@@ -794,7 +794,7 @@
 +}  // namespace content
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
-@@ -48,6 +48,8 @@
+@@ -51,6 +51,8 @@
  #include "ui/base/clipboard/clipboard_constants.h"
  #include "ui/base/dragdrop/mojom/drag_drop_types.mojom-shared.h"
  #include "ui/events/base_event_utils.h"
@@ -803,8 +803,8 @@
  #include "ui/events/blink/web_input_event_traits.h"
  #include "ui/events/event_constants.h"
  #include "ui/events/gesture_detection/gesture_provider_config_helper.h"
-@@ -1353,6 +1355,37 @@
-       std::move(closure));
+@@ -1368,6 +1370,37 @@
+       /*target_dom_node_id=*/blink::DOMNodeIdType(), std::move(closure));
  }
  
 +namespace {
@@ -841,7 +841,7 @@
  void InputHandler::DispatchMouseEvent(
      const std::string& event_type,
      double x,
-@@ -1371,6 +1404,64 @@
+@@ -1386,6 +1419,64 @@
      std::optional<double> delta_y,
      std::optional<std::string> pointer_type,
      std::unique_ptr<DispatchMouseEventCallback> callback) {
@@ -928,7 +928,7 @@
    bool intercept_drags_ = false;
 --- a/content/browser/devtools/protocol/network_handler.cc
 +++ b/content/browser/devtools/protocol/network_handler.cc
-@@ -199,14 +199,14 @@
+@@ -222,14 +222,14 @@
  
  std::unique_ptr<Network::Cookie> BuildCookie(
      const net::CanonicalCookie& cookie) {
@@ -944,26 +944,26 @@
 +                       cookie.ExpiryDate().is_inf())
                            ? -1
                            : cookie.ExpiryDate().InSecondsFSinceUnixEpoch())
-           .SetSize(cookie.Name().length() + cookie.Value().length())
+           .SetSize(net::cookie_util::NameValueSizeBytes(cookie))
 --- a/content/browser/devtools/protocol_config.json
 +++ b/content/browser/devtools/protocol_config.json
-@@ -20,8 +20,8 @@
+@@ -19,8 +19,8 @@
+             },
              {
                  "domain": "Browser",
-                 "include": ["getVersion", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission",
--                "addPrivacySandboxCoordinatorKeyConfig"],
--                "async": ["addPrivacySandboxCoordinatorKeyConfig", "grantPermissions", "resetPermissions", "setPermission"]
-+                "addPrivacySandboxCoordinatorKeyConfig", "humanizedClick", "humanizedClickSelector", "agentRunTask"],
-+                "async": ["addPrivacySandboxCoordinatorKeyConfig", "grantPermissions", "resetPermissions", "setPermission", "humanizedClick", "humanizedClickSelector", "agentRunTask"]
+-                "include": ["getVersion", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission", "getGlobalPrivacyControl", "setGlobalPrivacyControl", "addMockCamera"],
+-                "async": ["grantPermissions", "resetPermissions", "setPermission"]
++                "include": ["getVersion", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission", "getGlobalPrivacyControl", "setGlobalPrivacyControl", "addMockCamera", "humanizedClick", "humanizedClickSelector", "agentRunTask"],
++                "async": ["grantPermissions", "resetPermissions", "setPermission", "humanizedClick", "humanizedClickSelector", "agentRunTask"]
              },
              {
                  "domain": "DOM",
 --- a/third_party/blink/public/devtools_protocol/domains/Browser.pdl
 +++ b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
-@@ -350,3 +350,71 @@
-       # BrowserContext to perform the action in. When omitted, default browser
-       # context is used.
-       optional BrowserContextID browserContextId
+@@ -357,3 +357,71 @@
+       boolean gpc
+     returns
+       boolean gpc
 +
 +  # Lightweight-fork: dispatch a humanized mouse click to a target.
 +  #

@@ -1,3 +1,5 @@
+158: ECH GREASE moved to SSLClientSocketImpl::ConfigureEch(); same change there.
+
 --- a/content/browser/service_host/utility_process_host.cc
 +++ b/content/browser/service_host/utility_process_host.cc
 @@ -21,6 +21,7 @@
@@ -8,7 +10,7 @@
  #include "components/services/storage/public/mojom/storage_service.mojom.h"
  #include "components/vrp_flags/buildflags.h"
  #include "content/browser/browser_child_process_host_impl.h"
-@@ -389,6 +390,11 @@
+@@ -403,6 +404,11 @@
  
    // Browser command-line switches to propagate to the utility process.
    static const char* const kSwitchNames[] = {
@@ -22,7 +24,7 @@
        network::switches::kHostResolverRules,
 --- a/net/BUILD.gn
 +++ b/net/BUILD.gn
-@@ -1117,6 +1117,8 @@
+@@ -1176,6 +1176,8 @@
      "ssl/crypto_private_key.cc",
      "ssl/crypto_private_key.h",
      "ssl/ech_mode_getter.h",
@@ -31,9 +33,9 @@
      "ssl/openssl_private_key.cc",
      "ssl/openssl_private_key.h",
      "ssl/openssl_ssl_util.cc",
-@@ -1213,6 +1215,7 @@
-   deps = [
+@@ -1273,6 +1275,7 @@
      ":cronet_buildflags",
+     ":http_chunked_decoder_rust",
      ":net_deps",
 +    "//base/version_info",
      "//components/network_time/time_tracker",
@@ -41,15 +43,15 @@
      "//net/http:transport_security_state_generated_files",
 --- a/net/socket/ssl_client_socket_impl.cc
 +++ b/net/socket/ssl_client_socket_impl.cc
-@@ -38,6 +38,7 @@
- #include "build/build_config.h"
+@@ -39,6 +39,7 @@
  #include "crypto/openssl_util.h"
+ #include "net/base/ech_mode.h"
  #include "net/base/features.h"
 +#include "net/ssl/network_persona.h"
  #include "net/base/ip_address.h"
  #include "net/base/ip_endpoint.h"
  #include "net/base/net_errors.h"
-@@ -692,14 +693,41 @@
+@@ -700,14 +701,41 @@
      return ERR_UNEXPECTED;
    }
  
@@ -94,7 +96,7 @@
    if (!key_shares.empty() &&
        !SSL_set1_client_key_shares(ssl_.get(), key_shares.data(),
                                    key_shares.size())) {
-@@ -818,7 +846,9 @@
+@@ -813,7 +841,9 @@
  
    SSL_set_alps_use_new_codepoint(
        ssl_.get(),
@@ -105,18 +107,26 @@
  
    if (!ssl_config_.alpn_protos.empty()) {
      std::vector<uint8_t> wire_protos =
-@@ -863,7 +893,10 @@
+@@ -1818,6 +1848,7 @@
+ }
  
-   if (context_->config().ech_enabled) {
-     // TODO(crbug.com/41482204): Enable this unconditionally.
--    SSL_set_enable_ech_grease(ssl_.get(), 1);
-+    // A network persona claiming an older major suppresses ECH GREASE to match.
-+    SSL_set_enable_ech_grease(
-+        ssl_.get(),
-+        (network_persona.active && !network_persona.ech_grease) ? 0 : 1);
-   }
-   if (!ssl_config_.ech_config_list.empty()) {
-     DCHECK(context_->config().ech_enabled);
+ int SSLClientSocketImpl::ConfigureEch() {
++  const NetworkPersonaPlan network_persona = ComputeNetworkPersona();
+   EchMode ech_mode = context_->GetEchMode(host_and_port_.host());
+ 
+   switch (ech_mode) {
+@@ -1832,7 +1863,10 @@
+       [[fallthrough]];
+     case EchMode::kOpportunistic:
+       // TODO(crbug.com/41482204): Enable this unconditionally.
+-      SSL_set_enable_ech_grease(ssl_.get(), 1);
++      // A network persona claiming an older major suppresses ECH GREASE to match.
++      SSL_set_enable_ech_grease(
++          ssl_.get(),
++          (network_persona.active && !network_persona.ech_grease) ? 0 : 1);
+       if (!ssl_config_.ech_config_list.empty()) {
+         net_log_.AddEvent(NetLogEventType::SSL_ECH_CONFIG_LIST, [&] {
+           return base::DictValue().Set(
 --- /dev/null
 +++ b/net/ssl/network_persona.cc
 @@ -0,0 +1,115 @@

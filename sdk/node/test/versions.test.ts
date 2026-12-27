@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveVersion } from "../src/download.js";
-import { CATALOG_FALLBACK, PLATFORMS, hostArch } from "../src/release.js";
+import { CATALOG_FALLBACK, PLATFORMS, hostArch, type Catalog } from "../src/release.js";
 import { executablePath } from "../src/index.js";
 import { tempDir } from "./helpers/temp.js";
 
@@ -164,5 +164,42 @@ describe("resolveVersion on a Linux arm64 host", () => {
   it("looks PRO builds up under the unchanged linux key", async () => {
     mockCatalog();
     expect(await resolveVersion("150", true)).toEqual({ kind: "pro", version: "150.0.7871.115" });
+  });
+});
+
+describe("a major with both a PRO build and this SDK's pinned open build (158)", () => {
+  let platformDesc: PropertyDescriptor;
+  const pin = PLATFORMS.linux;
+  const major = Number(pin.version.split(".")[0]);
+  const cat: Catalog = {
+    schema: 1,
+    builds: [
+      { major: 149, version: "149.0.7827.114", tier: "free", tag: "v0.1.0-pre.22", platforms: { linux: { asset: "a", url: "https://x/a", sha256: "0".repeat(64), archive: "tar.xz", binary: "chrome" } } },
+      { major, version: `${major}.0.1.1`, tier: "pro", tag: "pro-x", platforms: { linux: { archive: "tar.xz", binary: "chrome" } } },
+    ],
+  };
+  beforeEach(() => {
+    platformDesc = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platformDesc, value: "linux" });
+    vi.spyOn(hostArch, "get").mockReturnValue("x64");
+  });
+  afterEach(() => {
+    Object.defineProperty(process, "platform", platformDesc);
+    vi.restoreAllMocks();
+  });
+
+  it("without a key, the major, the exact version and latest are the pinned open build", async () => {
+    for (const sel of [String(major), pin.version, "latest"]) {
+      const plan = await resolveVersion(sel, false, true, cat);
+      expect(plan.kind).toBe("free");
+      if (plan.kind !== "free") return;
+      expect([plan.rel.tag, plan.rel.url, plan.rel.sha256, plan.rel.exeSha256]).toEqual([pin.tag, pin.url, pin.sha256, pin.exeSha256]);
+    }
+  });
+
+  it("with a key it stays the PRO build", async () => {
+    for (const sel of [String(major), "latest"]) {
+      expect(await resolveVersion(sel, true, true, cat)).toEqual({ kind: "pro", version: `${major}.0.1.1` });
+    }
   });
 });

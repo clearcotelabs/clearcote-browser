@@ -56,7 +56,7 @@ public static partial class Humanize
             if (st.Known)
             {
                 // re-pin: the press must land where the caller's last move ended, whatever else moved the cursor
-                try { await page.Mouse.MoveAsync((float)st.X, (float)st.Y).ConfigureAwait(false); }
+                try { await MoveToAsync(page, st.X, st.Y).ConfigureAwait(false); }
                 catch (PlaywrightException) { /* best effort: keep the press on target */ }
                 await PrePressAsync(PersonaFor(page)).ConfigureAwait(false);
             }

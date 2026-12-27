@@ -8,7 +8,7 @@ The verified Clearcote binary is **auto-downloaded and SHA-256 checked** on firs
 you don't manage zips or paths. Or run the same code on a hosted Clearcote browser with
 `launch({ cloud: true })`: see [Local or cloud](#local-or-cloud).
 
-> **What's new** — without a licence key the SDK now downloads the open build **Chromium 151** ([v0.1.0-pre.25](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.25), `151.0.7922.108`), SDK `clearcote` **0.64.0**. `version: "150"` and `"149"` still resolve.
+> **What's new** — without a licence key the SDK now downloads the open build **Chromium 158** ([v0.1.0-pre.27](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27), `158.0.8127.107`) on Windows x64 and Linux x64, SDK `clearcote` **0.81.0**. `version: "151"`, `"150"` and `"149"` still resolve.
 
 > **Platform:** Clearcote ships **Windows x64** and **Linux x64** binaries, plus a **macOS arm64** (Apple
 > Silicon) PRO build; `launch()` runs on all of them and the SDK auto-downloads the right one for your OS. On a
@@ -198,7 +198,7 @@ Windows: when a cached build cannot start from the cache (`spawn UNKNOWN`, "the 
 |---|---|
 | `fingerprint: "off"` | Pass-through: no persona, for telling whether a problem comes from the spoofing or from your environment. See below. |
 | `fingerprintVoices: false` | Keep the host's own `speechSynthesis` voices under a persona. |
-| `personaSchema` | Which identity model a seed derives (`--fingerprint-schema`). Unset: 8 for a new profile (a throwaway launch, or a profile folder's first launch on an engine that takes its persona from the persona service, 156 r51+), the folder's own schema for a profile made earlier (7, so its screen, memory and touch never change); the folder remembers it in `clearcote.json`. 8 = the machine model re-weighted on real Windows traffic (screens and scaling, memory, CPU/memory pairs, touchscreens). Set it (or pass `--fingerprint-schema=N` in `args`) to pin one; that becomes the folder's schema. |
+| `personaSchema` | Which identity model a seed derives (`--fingerprint-schema`). Unset: 10 for a new profile (a throwaway launch, or a profile folder's first launch on an engine that takes its persona from the persona service, 156 r51+), the folder's own schema for a profile made earlier (7, 8 or 9, so its screen, memory and touch never change); the folder remembers it in `clearcote.json`. 10 = the machine model re-weighted on real traffic, with more NVIDIA graphics cards and the real share of screens without a taskbar on Windows. Set it (or pass `--fingerprint-schema=N` in `args`) to pin one; that becomes the folder's schema. |
 | *(no option)* Windows fonts | On a Windows host, a new Windows profile (a throwaway launch, or a profile folder's first launch) shows every font of Windows and Microsoft Office that this PC has installed, and nothing it lacks. Earlier SDKs gave each seed a smaller set of its own; a folder made by one keeps its fonts (a new folder is marked `hostFonts` in `clearcote.json`). The list later gained fonts such as Sans Serif Collection and Nirmala Text: a folder made since is also marked `hostFontsFull`, and one made before keeps the shorter list. Profiles on one PC then share one font set. A `fingerprintProfile` brings its own fonts, and a launch that sets `personaSchema` keeps the earlier behaviour. |
 | `webglNoise` | `false` turns off the noise on WebGL readback only (`readPixels`, a WebGL canvas's `toDataURL`/`toBlob`, a WebGL canvas copied into a 2D canvas); canvas 2D noise stays. Needs engine r70; dropped with a warning on older engines. |
 | `noisePerProfile` | One canvas and WebGL noise per profile on every site (`true`), or one per site (`false`). Unset: on for a new profile (a throwaway launch, or a profile folder's first launch), off for a folder that already had a profile, so its canvas does not change; the folder remembers its mode in `clearcote.json`. Engine r60+; no effect with the noise off. |
@@ -310,6 +310,40 @@ await pressAndHold(page.locator("#hold"), { duration: 2500, position: { x: 40, y
 ```
 
 It waits for the element and scrolls it into view, glides to a point inside it, pauses, presses and holds: `duration` ms (a fresh 2.8–3.8 s when not given), or until `until()` returns true (asked every 100 ms, may be async; `duration` is then the longest it may last, 15 s by default) — and lets go 160–350 ms after that, as a hand reacts. While the button is down the pointer drifts by a pixel now and then, never more than 2 px from the press, every move reporting the button held (`tremor: false` keeps it still). It resolves `true`, or `false` when `until` never became true, and the button is always released, also when `until` throws. Options: `position`, `button` (`"left"` / `"right"` / `"middle"`), `timeout` (for the element to show); a bad `duration` or `button` throws. `page.pressAndHold` / `locator.pressAndHold` exist once a page has `humanize: true` (they are not in Playwright's types: cast, or call the exported `pressAndHold(locator, opts)`), and run one at a time with the page's other input.
+
+### Challenge pages and unseen reads (`waitForChallenge`, `isolatedEvaluate`)
+
+`page.evaluate` runs in the page's own JavaScript world, so its DOM calls go through functions the page
+can replace. A full-page bot check (the interstitial shown before a site loads) can replace
+`querySelector` while it works: a script that polls for the check's response field there is seen, and
+the check restarts until it gives up. Measured on engine r79 (2026-12-24): polling
+`document.querySelector('[name=challenge-response]')` with `page.evaluate` looped 9 of 9 runs; the same read
+in an isolated world passed 3 of 3, and a page that was only waited on passed 9 of 9. Stock Playwright
+on genuine Chrome behaves the same way, so this is about where the script runs, not about the
+fingerprint.
+
+```ts
+import { launch, waitForChallenge, isolatedEvaluate } from "clearcote";
+
+await page.goto(url);
+if (!(await waitForChallenge(page, { timeout: 30000 }))) {
+  // still showing after 30 s: it wants a click, or this address is refused
+}
+const token = await isolatedEvaluate<string>(page,
+  (sel: string) => document.querySelector<HTMLInputElement>(sel)?.value, "[name=challenge-response]");
+```
+
+`waitForChallenge(page, { timeout })` resolves `true` as soon as no challenge page is showing (at once
+when there never was one) and `false` when one is still showing after `timeout` ms (default 30000; `0`
+checks once). `isolatedEvaluate(page, fn, arg?)` runs `fn` (a function, or the source of one; it may be
+async) with one JSON argument and resolves to its JSON value. Only the function's source is sent, so it
+cannot use variables from your code: pass them in `arg`. It rejects with `IsolatedEvaluateError` when
+the function throws or the page cannot be reached.
+
+An isolated world shares the DOM and nothing else: it does not see variables the page's scripts set
+(`window.foo`), it covers the main frame only, and the argument and result are JSON values. Neither
+helper clicks anything: a check that asks for a click still asks for it. Locators, `page.title()`
+and `page.content()` do not run in the page's world either and are safe during a challenge.
 
 ### Render-backend coherence check (`checkRenderCoherence`)
 
@@ -903,11 +937,11 @@ contacts the license backend).
 
 The identity surface is **free in full**. A licence does not unlock "more spoofing" — every fingerprint
 control below is in the open build. The licensed build adds behavioural realism that needs recorded
-data or engine work held out of the public tree. **It is free with GitHub for one browser at a time**
-(sign in at [clearcotelabs.com](https://clearcotelabs.com/pricing#free), needs SDK 0.29.0+); **PRO**
-runs up to 250 browsers at once and adds email support.
+data or engine work held out of the public tree. **It is free for one browser at a time with the free key**
+(sign in at [clearcotelabs.com](https://clearcotelabs.com/pricing#free), needs SDK 0.55.0+); **Personal** runs up to 15 browsers at once;
+**PRO** runs up to 250, adds recorded mouse motion and email support.
 
-| Capability | Open source | Free with GitHub | PRO |
+| Capability | Open source | Free key | PRO |
 |---|:---:|:---:|:---:|
 | Seeded personas (`fingerprint`), per-site farbling | ✅ | ✅ | ✅ |
 | Canvas / WebGL / audio / font identity controls | ✅ | ✅ | ✅ |
@@ -916,7 +950,7 @@ runs up to 250 browsers at once and adds email support.
 | TLS ClientHello profile (`tlsProfile`) | ✅ | ✅ | ✅ |
 | Proxy + `geoip` locale/timezone coherence | ✅ | ✅ | ✅ |
 | Humanized input (`humanize`) — synthetic bézier paths | ✅ | ✅ | ✅ |
-| **Humanized input — real recorded human trajectories** | — | ✅ | ✅ |
+| **Humanized input — real recorded human trajectories** (clicks at a position) | — | — | ✅ |
 | **Coalesced pointer samples** (`getCoalescedEvents` realism) | — | ✅ | ✅ |
 | **Coherent WebRTC srflx fabrication** (`webrtcIp`) | — | ✅ | ✅ |
 | **WebRTC host-candidate concealment** (`.local` names) | — | ✅ | ✅ |

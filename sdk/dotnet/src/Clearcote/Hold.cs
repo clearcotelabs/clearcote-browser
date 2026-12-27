@@ -248,13 +248,13 @@ public static partial class Humanize
         }
         else
         {
-            await page.Mouse.MoveAsync((float)x, (float)y).ConfigureAwait(false);
+            await MoveToAsync(page, x, y).ConfigureAwait(false);
         }
         // A drift move: a plain native move (it carries the held button), no glide; on a humanized page the tracked
         // pointer follows it so the next humanized action starts from where the hand really is.
         async Task Nudge(double nx, double ny)
         {
-            await page.Mouse.MoveAsync((float)nx, (float)ny).ConfigureAwait(false);
+            await MoveToAsync(page, nx, ny).ConfigureAwait(false);
             if (st is not null)
             {
                 st.X = nx;

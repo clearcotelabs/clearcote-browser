@@ -60,8 +60,8 @@ Raise the bar on verifiability beyond "here's a checksum."
 
 Where it grows once the core is solid.
 
-- [ ] Additional platforms (Linux, macOS)
-- [ ] A self-hostable **profile manager** for organizing identities and proxies
+- [x] Additional platforms (Linux x64 and arm64, macOS arm64)
+- [x] A self-hostable **profile manager** for organizing identities and proxies *([clearcote-profile-manager](https://github.com/clearcotelabs/clearcote-profile-manager))*
 - [ ] Integrations with common automation/agent frameworks
 - [ ] Hardening informed by open fingerprinting research
 

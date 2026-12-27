@@ -66,7 +66,8 @@ public class ReleaseTests
         Assert.Equal("linux-arm64-chrome", a.SumsBinary);
         // never shares a <cache>/<tag> folder with the x64 build
         Assert.NotEqual(Release.Linux.Tag, a.Tag);
-        Assert.Equal(Release.Linux.Version, a.Version);
+        // there is no open 158 arm64 build: this host keeps the open 151, whatever x64 runs
+        Assert.StartsWith("151.", a.Version);
     }
 
     [Fact]

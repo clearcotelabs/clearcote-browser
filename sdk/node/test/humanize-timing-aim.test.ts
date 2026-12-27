@@ -90,10 +90,12 @@ describe("clickPoint", () => {
     expect(M.timingTraits(a)).toEqual(M.timingTraits(b));
     const fns: ((p: M.Persona) => number)[] = [M.clickHold, M.keyDwell, (p) => M.dragDwell(p).grabMs, M.dblclickGap,
       (p) => M.pauseMs(p, 220, 480)];
+    // Two draws can still be equal: both clamped to the same edge of the band (keyDwell: 0.43 % of pairs),
+    // so "19 of 20 differ" failed about 1 run in 300. A draw from the persona's seed would differ 0 of 20 times.
     for (const fn of fns) {
       let d = 0;
       for (let i = 0; i < 20; i++) if (fn(a) !== fn(b)) d++;
-      expect(d).toBeGreaterThanOrEqual(19);
+      expect(d).toBeGreaterThanOrEqual(10);
     }
   });
 
