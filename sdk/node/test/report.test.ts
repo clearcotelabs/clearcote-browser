@@ -47,6 +47,8 @@ describe("clearcote report", () => {
   it("drops credentials, query and fragment from visited addresses", () => {
     expect(stripUrl("https://u:p@a.test/x/y?token=1#f")).toBe("https://a.test/x/y");
     expect(safeTarget("https://u:p@a.test/x?q=1")).toBe("https://a.test/x?q=1");
+    expect(safeTarget("https://u:p@ss@a.test/x?q=1")).toBe("https://a.test/x?q=1");
+    expect(safeTarget("https://a.test?mail=me@b.test")).toBe("https://a.test?mail=me@b.test");
   });
 
   it("names checks by where they load from", () => {
@@ -86,6 +88,13 @@ describe("clearcote report", () => {
     expect(part.error).toMatch(/^net::ERR_PROXY_CONNECTION_FAILED/);
     expect(part.timeline!.length).toBeGreaterThan(0);
     expect(part.checksSeen).toEqual([]);
+  });
+
+  it("keeps the login of an address out of an error message", async () => {
+    const page = fakePage([{ title: "", url: "about:blank", html: "" }]);
+    page.goto = async () => { throw new Error("page.goto: net::ERR_FAILED at https://user:pw@shop.test/p"); };
+    const { part } = await visit(page as never, "https://user:pw@shop.test/p", 1, false, hooks(page));
+    expect(part.error).toBe("page.goto: net::ERR_FAILED at https://shop.test/p");
   });
 
   it("passes the options to launch and writes no proxy credentials", async () => {

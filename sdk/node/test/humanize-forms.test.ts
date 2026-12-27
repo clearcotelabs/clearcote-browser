@@ -1177,7 +1177,8 @@ describe("lane D: Tab between fields, presses on buttons, focus / blur / selectT
       const out: Record<string, [number, number]> = {};
       for (const seed of ["ha-1", "ha-2", "ha-4", "ha-5"]) {
         let tabs = 0, n = 0;
-        for (let k = 0; k < 25; k++) {
+        // 400 rolls per seed: 0.15 is six standard deviations, so only a wrong share fails (50 rolls missed 0.2 by chance)
+        for (let k = 0; k < 200; k++) {
           const f = await seeded(seed, three());
           for (const [sel, v] of [["#a", "alpha"], ["#b", "bravo"], ["#c", "charlie"]] as const) {
             const before = f.events.length;
@@ -1188,7 +1189,7 @@ describe("lane D: Tab between fields, presses on buttons, focus / blur / selectT
         }
         const want = typingTraits(makePersona(seed).seed).tabPref;
         out[seed] = [tabs / n, want];
-        expect(Math.abs(tabs / n - want), JSON.stringify(out)).toBeLessThanOrEqual(0.2);
+        expect(Math.abs(tabs / n - want), JSON.stringify(out)).toBeLessThanOrEqual(0.15);
       }
     } finally { vi.useRealTimers(); }
   }, 120_000);

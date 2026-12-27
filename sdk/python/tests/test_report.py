@@ -92,6 +92,19 @@ def run_visit(page, monkeypatch, wait=3.0):
 def test_strip_url_drops_credentials_query_and_fragment():
     assert _report.strip_url("https://u:p@a.test/x/y?token=1#f") == "https://a.test/x/y"
     assert _report.safe_target("https://u:p@a.test/x?q=1") == "https://a.test/x?q=1"
+    assert _report.safe_target("https://u:p@ss@a.test/x?q=1") == "https://a.test/x?q=1"
+    assert _report.safe_target("https://a.test?mail=me@b.test") == "https://a.test?mail=me@b.test"
+
+
+def test_the_login_of_an_address_stays_out_of_an_error_message(monkeypatch):
+    page = FakePage([{"title": "", "url": "about:blank", "html": ""}])
+
+    def goto(url, **kw):
+        raise RuntimeError("Page.goto: net::ERR_FAILED at https://user:pw@shop.test/p")
+
+    page.goto = goto
+    part, _shot = run_visit(page, monkeypatch, wait=1.0)
+    assert part["error"] == "Page.goto: net::ERR_FAILED at https://shop.test/p"
 
 
 def test_checks_are_named_by_where_they_load_from():

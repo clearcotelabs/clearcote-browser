@@ -49,15 +49,24 @@ ENV_FN = ("() => ({userAgent: navigator.userAgent, languages: navigator.language
           "screen: [screen.width, screen.height], window: [innerWidth, innerHeight], dpr: devicePixelRatio})")
 
 
+#: The login part of an address, wherever the address stands in a text (an error message quotes the page's).
+_CREDENTIALS = re.compile(r"([a-z][a-z0-9+.-]*://)[^/?#\s]*@", re.I)
+
+
+def _first_line(e, limit=300):
+    """An exception's first line, without the login of any address it quotes."""
+    return _CREDENTIALS.sub(r"\1", (str(e).splitlines() or [type(e).__name__])[0])[:limit]
+
+
 def strip_url(url):
     """An address without credentials, query string or fragment: what the report keeps of visited pages."""
-    url = re.sub(r"^([a-z][a-z0-9+.-]*://)[^/@]*@", r"\1", str(url or ""), flags=re.I)
+    url = _CREDENTIALS.sub(r"\1", str(url or ""))
     return re.split(r"[?#]", url, maxsplit=1)[0][:300]
 
 
 def safe_target(url):
     """The address the user asked for, kept with its query (they typed it) but never with credentials."""
-    return re.sub(r"^([a-z][a-z0-9+.-]*://)[^/@]*@", r"\1", str(url or ""), flags=re.I)[:500]
+    return _CREDENTIALS.sub(r"\1", str(url or ""))[:500]
 
 
 def checks_in(texts):
@@ -106,7 +115,7 @@ def visit(page, url, wait_sec=20.0, screenshot=True, sleep=None, now=None):
         page.goto(url, wait_until="domcontentloaded", timeout=45000)
     except Exception as e:  # noqa: BLE001
         out["ok"] = False
-        out["error"] = (str(e).splitlines() or [type(e).__name__])[0][:300]
+        out["error"] = _first_line(e)
 
     timeline, html, ever = [], "", set()
     while True:
@@ -146,7 +155,7 @@ def visit(page, url, wait_sec=20.0, screenshot=True, sleep=None, now=None):
         from ._challenge import isolated_evaluate
         out["browser"] = isolated_evaluate(page, ENV_FN)
     except Exception as e:  # noqa: BLE001
-        out["browser"] = {"error": (str(e).splitlines() or [type(e).__name__])[0][:200]}
+        out["browser"] = {"error": _first_line(e, 200)}
     shot = None
     if screenshot:
         try:
@@ -189,12 +198,12 @@ def run_report(url, launch_fn, info_fn, headless=True, proxy=None, proxy_label=N
     try:
         browser = launch_fn(**kw)
     except Exception as e:  # noqa: BLE001
-        part = {"ok": False, "error": "the browser did not start: " + (str(e).splitlines() or [type(e).__name__])[0][:300]}
+        part = {"ok": False, "error": "the browser did not start: " + _first_line(e)}
     else:
         try:
             part, shot = visit(browser.new_page(), url, wait_sec=wait_sec, screenshot=screenshot)
         except Exception as e:  # noqa: BLE001
-            part = {"ok": False, "error": (str(e).splitlines() or [type(e).__name__])[0][:300]}
+            part = {"ok": False, "error": _first_line(e)}
         finally:
             try:
                 browser.close()
@@ -203,7 +212,7 @@ def run_report(url, launch_fn, info_fn, headless=True, proxy=None, proxy_label=N
     try:
         info = info_fn()
     except Exception as e:  # noqa: BLE001
-        info = {"error": (str(e).splitlines() or [type(e).__name__])[0][:300]}
+        info = {"error": _first_line(e)}
     return build_report(url, options, info, part, shot, note=note)
 
 

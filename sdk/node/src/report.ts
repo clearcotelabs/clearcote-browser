@@ -43,8 +43,10 @@ export const ENV_FN = "() => ({userAgent: navigator.userAgent, languages: naviga
   + "platform: navigator.platform, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, "
   + "screen: [screen.width, screen.height], window: [innerWidth, innerHeight], dpr: devicePixelRatio})";
 
-const CREDENTIALS = /^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i;
-const firstLine = (e: unknown, max = 300): string => (String((e as Error)?.message ?? e).split("\n")[0] || "Error").slice(0, max);
+/** The login part of an address, wherever the address stands in a text (an error message quotes the page's). */
+const CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/gi;
+const firstLine = (e: unknown, max = 300): string => (String((e as Error)?.message ?? e).split("\n")[0] || "Error")
+  .replace(CREDENTIALS, "$1").slice(0, max);
 
 /** An address without credentials, query string or fragment: what the report keeps of visited pages. */
 export function stripUrl(url: string | undefined | null): string {
