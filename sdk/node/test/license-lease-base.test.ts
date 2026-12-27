@@ -71,6 +71,21 @@ interface Fake {
   handler: Handler;
 }
 
+/** Listen on a port no earlier test in this file used. The SDK skips a primary that failed for 60 s, by its
+ *  address; the system may hand a closed server's port out again, and the new primary was then never called. */
+const usedPorts = new Set<number>();
+async function listenOnNewPort(srv: Server): Promise<void> {
+  for (;;) {
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const { port } = srv.address() as AddressInfo;
+    if (!usedPorts.has(port)) {
+      usedPorts.add(port);
+      return;
+    }
+    await new Promise((r) => srv.close(r));
+  }
+}
+
 /** A licence backend on a local port: a paid per-browser lease per checkout unless `handler` says otherwise. */
 async function fakeServer(handler?: Handler): Promise<Fake> {
   let n = 0;
@@ -103,7 +118,7 @@ async function fakeServer(handler?: Handler): Promise<Fake> {
     });
   });
   servers.push(srv);
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  await listenOnNewPort(srv);
   fake.base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   return fake;
 }
@@ -111,7 +126,7 @@ async function fakeServer(handler?: Handler): Promise<Fake> {
 /** A base on a local port nothing listens on: connection refused. */
 async function closedBase(): Promise<string> {
   const srv = createServer();
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  await listenOnNewPort(srv);
   const port = (srv.address() as AddressInfo).port;
   await new Promise((r) => srv.close(r));
   return `http://127.0.0.1:${port}`;
