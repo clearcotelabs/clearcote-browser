@@ -3,6 +3,7 @@
 //   clearcote install [--version 152] [--channel preview]   download + verify the binary
 //   clearcote info    [--quick] [--json] [--proxy URL]      diagnostics (alias: doctor)
 //   clearcote bench   [--concurrency 3] [--proxy URL] …     what N browsers cost on this machine
+//   clearcote report  <url> [--proxy URL] [--headed] …     one visit to a page, written to a file for support
 //   clearcote update  [--channel preview]                   fetch a newer build if one exists
 //   clearcote clear-cache                                   delete every cached binary
 //   clearcote login   [key] | --device                      save a licence key (validated first), or sign in
@@ -17,7 +18,7 @@
 import { parseArgs } from "node:util";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   download,
   launch,
@@ -37,6 +38,7 @@ import {
 } from "./index.js";
 import { autoUpdateRequested, defaultCacheRoot, isProRevisionSelector, listCachedBuilds, resolveVersion } from "./download.js";
 import { CATALOG_FALLBACK } from "./release.js";
+import { defaultReportName, reportLines, runReport, writeReport } from "./report.js";
 import { DeviceLoginError, pollForKey, requestDeviceCode } from "./devicelogin.js";
 import { licenseExpiry, removeLicenseMeta, saveLicenseMeta, type LicenseExpiry } from "./license.js";
 import { geoCacheRoot } from "./geoip.js";
@@ -45,7 +47,7 @@ import { fontLines, linuxFontReport, type FontReport } from "./fonts.js";
 import { toProxySpec } from "./net.js";
 import { clearRecovered, recoverRoot } from "./winlaunch.js";
 import { Cloud, CloudError, announceHandoff, type Json, type RunOptions } from "./cloud.js";
-import { benchLines, hostInfo, hostLines, runBench, summarizeBench, type HostReport } from "./bench.js";
+import { benchLines, hostInfo, hostLines, proxyLabel, runBench, summarizeBench, type HostReport } from "./bench.js";
 import { connect } from "./connect.js";
 
 const SDK_VERSION: string = (() => {
@@ -62,6 +64,8 @@ USAGE
   clearcote install [--version <v>] [--channel stable|preview]
   clearcote info [--quick] [--json] [--proxy <url>]      (alias: doctor)
   clearcote bench [--concurrency 3] [--url <url>] [--proxy <url>] [--duration 30] [--headed] [--force] [--json]
+  clearcote report <url> [--proxy <url>] [--headed] [--platform <os>] [--fingerprint <seed>] [--wait 20]
+                   [--note <text>] [--no-screenshot] [-o <file.json>]
   clearcote update [--channel stable|preview]
   clearcote clear-cache
   clearcote login [key]
@@ -90,6 +94,17 @@ BENCH FLAGS
   --duration <s>     how long to keep loading (default 30)
   --headed           show the windows (default headless)
   --json             machine-readable output
+
+REPORT FLAGS
+  <url>              the page that fails
+  --proxy <url>      the proxy you use for it (credentials are used, never written to the file)
+  --headed           show a window (default: headless)
+  --platform <os>    the persona's operating system, as you pass it to launch()
+  --fingerprint <s>  the seed you pass to launch(), to start the same device
+  --wait <seconds>   how long to watch the page after it loads (default 20)
+  --note <text>      a line of your own: what you expected, what your script does next
+  --no-screenshot    leave the picture of the page out of the file
+  -o <file.json>     where to write (default clearcote-report-<date>-<time>.json in this directory)
 
 ENVIRONMENT
   CLEARCOTE_LICENSE_KEY, CLEARCOTE_RELEASE_CHANNEL, CLEARCOTE_GEOIP_TIMEOUT_SECONDS,
@@ -487,6 +502,11 @@ const COMMAND_NOTES: Record<string, string> = {
     + "  and RAM on this machine, how long pages take, and about how many browsers it runs at once.\n"
     + "  Paste the output into a support request. Every browser counts against your licence's seats while\n"
     + "  it runs; profiles are temporary and deleted afterwards.",
+  report: "Opens the page once with your proxy and options, watches it, and writes one file: the status\n"
+    + "  codes, the title over time, which check services loaded, the page's text and a picture, what the\n"
+    + "  page saw of the browser, and everything `clearcote info` reports. It only looks: nothing is\n"
+    + "  clicked or typed. Proxy credentials and the licence key are not written. Attach the file to a\n"
+    + "  support request. The visit uses one of your licence's seats while it runs.",
   install: "Downloads and verifies the build a launch would use.",
   update: "Fetches a newer build if one exists.",
   "clear-cache": "Deletes every cached browser build (nothing else in the cache directory), and on Windows the " +
@@ -503,6 +523,15 @@ const COMMAND_NOTES: Record<string, string> = {
     + "  --no-open       open nothing in the browser",
 };
 
+/** `clearcote info` for a report: the visit has just launched, so the launch test is not run again. */
+export async function infoForReport(proxy?: string, build: typeof buildInfo = buildInfo): Promise<InfoReport> {
+  const info = await build({ quick: false, proxy }, async () => { throw new Error("skipped"); });
+  if (info.launch?.tested) {
+    info.launch = { tested: false, reason: "not run again: the visit in this report is the launch test" };
+  }
+  return info;
+}
+
 /** `clearcote <cmd> --help`: that command's lines from USAGE (with their flag sections) and a note. */
 export function commandUsage(cmd: string): string {
   const name = cmd === "doctor" ? "info" : cmd;
@@ -515,8 +544,8 @@ export function commandUsage(cmd: string): string {
     if (keep) picked.push(line);
   }
   let text = `USAGE\n${picked.join("\n")}`;
-  if (name === "info" || name === "bench") {
-    const flags = lines.slice(lines.indexOf(name === "info" ? "INFO FLAGS" : "BENCH FLAGS"));
+  if (name === "info" || name === "bench" || name === "report") {
+    const flags = lines.slice(lines.indexOf(`${name.toUpperCase()} FLAGS`));
     const end = flags.indexOf("");
     text += `\n\n${flags.slice(0, end < 0 ? flags.length : end).join("\n")}`;
   }
@@ -552,7 +581,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     return;
   }
 
-  const known = ["info", "doctor", "bench", "install", "update", "clear-cache", "login", "logout", "serve", "connect"];
+  const known = ["info", "doctor", "bench", "report", "install", "update", "clear-cache", "login", "logout", "serve", "connect"];
   if (known.includes(cmd) && rest.some((a) => a === "-h" || a === "--help")) {
     out(commandUsage(cmd));
     return;
@@ -594,6 +623,37 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const report = summarizeBench(raw);
     if (values.json) out(JSON.stringify(report, null, 2));
     else for (const line of benchLines(report)) out(line);
+    return;
+  }
+
+  if (cmd === "report") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        proxy: { type: "string" }, headed: { type: "boolean" }, platform: { type: "string" }, fingerprint: { type: "string" },
+        wait: { type: "string" }, note: { type: "string" }, "no-screenshot": { type: "boolean" }, output: { type: "string", short: "o" },
+      },
+    });
+    const url = positionals[0];
+    if (!url || positionals.length > 1 || !/^https?:\/\//i.test(url)) {
+      fail("give the page as a full address, e.g. https://www.example.com/page", 2);
+    }
+    if (values.wait !== undefined && !/^[1-9][0-9]*$/.test(values.wait)) fail("--wait must be a whole number of at least 1", 2);
+    const waitSec = values.wait === undefined ? 20 : Number(values.wait);
+    const proxy = values.proxy ? proxyOption(values.proxy) : undefined;
+    const outPath = values.output ?? defaultReportName();
+    if (!existsSync(dirname(resolve(outPath)))) {
+      // Said before the visit, which takes a while and uses a seat: afterwards the result would be lost.
+      fail(`cannot write ${outPath}: its directory does not exist`, 2);
+    }
+    process.stderr.write(`[clearcote] opening the page and watching it for ${waitSec} s (nothing is clicked or typed) ...\n`);
+    const report = await runReport(url, (o) => launch({ ...o } as never) as never, () => infoForReport(values.proxy), {
+      headless: !values.headed, proxy, proxyLabel: proxy ? proxyLabel(proxy.server) : undefined,
+      fingerprint: values.fingerprint, platform: values.platform, waitSec, screenshot: !values["no-screenshot"], note: values.note,
+    });
+    const path = writeReport(report, outPath);
+    for (const line of reportLines(report, resolve(path))) out(line);
     return;
   }
 
