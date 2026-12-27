@@ -34,6 +34,28 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file from `clearcote report`
+      description: |
+        Optional, and the fastest way to get an answer (SDK 0.82.0 or newer). Run `clearcote report "<the page>" --proxy "<proxy>"` on the machine that gets blocked and drag the `clearcote-report-….json` file it writes into this box. It opens the page once and records the status codes, the title over time, which checks loaded, the page's text and a picture, and everything `clearcote info` prints, so the field above can then stay short. Nothing is clicked or typed. Proxy credentials and the licence key are not written; look the file over before you attach it.
+    validations:
+      required: false
+
+  - type: textarea
+    id: script
+    attributes:
+      label: What your script does on the page
+      description: The calls your code makes after the page opens, up to the point where it fails (for example `goto`, a wait, an `evaluate`, a click). On some sites a script that reads the page while a check is running makes the check start over, so this often is the cause.
+      placeholder: |
+        page.goto(url)
+        page.wait_for_function("() => document.querySelector('#result')")
+        page.click("#login")
+      render: text
+    validations:
+      required: false
+
   - type: dropdown
     id: how
     attributes:

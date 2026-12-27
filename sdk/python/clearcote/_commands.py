@@ -3,6 +3,7 @@
     clearcote install [--version 152] [--channel preview]   download + verify the binary
     clearcote info    [--quick] [--json] [--proxy URL]      diagnostics (alias: doctor)
     clearcote bench   [--concurrency 3] [--proxy URL] ...     what N browsers cost on this machine
+    clearcote report  <url> [--proxy URL] [--headed] ...     one visit to a page, written to a file for support
     clearcote update  [--channel preview]                   fetch a newer build if one exists
     clearcote clear-cache                                   delete every cached binary
     clearcote login   [key] | --device                      save a licence key (validated first), or sign in
@@ -33,6 +34,8 @@ USAGE
   clearcote install [--version <v>] [--channel stable|preview]
   clearcote info [--quick] [--json] [--proxy <url>]      (alias: doctor)
   clearcote bench [--concurrency 3] [--url <url>] [--proxy <url>] [--duration 30] [--headed] [--force] [--json]
+  clearcote report <url> [--proxy <url>] [--headed] [--platform <os>] [--fingerprint <seed>] [--wait 20]
+                   [--note <text>] [--no-screenshot] [-o <file.json>]
   clearcote update [--channel stable|preview]
   clearcote clear-cache
   clearcote login [key]
@@ -63,12 +66,24 @@ BENCH FLAGS
   --headed           show the windows (default headless)
   --json             machine-readable output
 
+REPORT FLAGS
+  <url>              the page that fails
+  --proxy <url>      the proxy you use for it (credentials are used, never written to the file)
+  --headed           show a window (default: headless)
+  --platform <os>    the persona's operating system, as you pass it to launch()
+  --fingerprint <s>  the seed you pass to launch(), to start the same device
+  --wait <seconds>   how long to watch the page after it loads (default 20)
+  --note <text>      a line of your own: what you expected, what your script does next
+  --no-screenshot    leave the picture of the page out of the file
+  -o <file.json>     where to write (default clearcote-report-<date>-<time>.json in this directory)
+
 ENVIRONMENT
   CLEARCOTE_LICENSE_KEY, CLEARCOTE_RELEASE_CHANNEL, CLEARCOTE_GEOIP_TIMEOUT_SECONDS,
   CLEARCOTE_LICENSE_THROUGH_PROXY, CLEARCOTE_BINARY, CLEARCOTE_CACHE, CLEARCOTE_SERVE_IDLE_TIMEOUT,
   CLEARCOTE_API_KEY, CLEARCOTE_API_URL, CLEARCOTE_CLOUD,
   CLEARCOTE_FONT_DIRS (Linux: your own fonts, e.g. a copy of Windows' Fonts folder, used instead of the lookalikes),
-  CLEARCOTE_FALLBACK_FONT_DIRS (Linux: fonts only for characters nothing else covers)"""
+  CLEARCOTE_FALLBACK_FONT_DIRS (Linux: fonts only for characters nothing else covers)
+"""
 
 # `clearcote cloud --help`. Kept byte-identical to CLOUD_USAGE in the Node SDK's cli-commands.ts.
 CLOUD_USAGE = """clearcote cloud -- the hosted Clearcote API from the command line.
@@ -294,6 +309,17 @@ def build_info(quick=False, proxy=None, launch_fn=None):
     return report
 
 
+def _info_for_report(proxy):
+    """``clearcote info`` for a report: the visit has just launched, so the launch test is not run again."""
+    def skip(**_kw):
+        raise RuntimeError("skipped")
+
+    info = build_info(quick=False, proxy=proxy, launch_fn=skip)
+    if info.get("launch", {}).get("tested"):
+        info["launch"] = {"tested": False, "reason": "not run again: the visit in this report is the launch test"}
+    return info
+
+
 def print_info(r):
     def yn(b):
         return "yes" if b else "no"
@@ -409,6 +435,11 @@ COMMAND_NOTES = {
               "  and RAM on this machine, how long pages take, and about how many browsers it runs at once.\n"
               "  Paste the output into a support request. Every browser counts against your licence's seats while\n"
               "  it runs; profiles are temporary and deleted afterwards."),
+    "report": ("Opens the page once with your proxy and options, watches it, and writes one file: the status\n"
+               "  codes, the title over time, which check services loaded, the page's text and a picture, what the\n"
+               "  page saw of the browser, and everything `clearcote info` reports. It only looks: nothing is\n"
+               "  clicked or typed. Proxy credentials and the licence key are not written. Attach the file to a\n"
+               "  support request. The visit uses one of your licence's seats while it runs."),
     "install": "Downloads and verifies the build a launch would use.",
     "update": "Fetches a newer build if one exists.",
     "clear-cache": "Deletes every cached browser build (nothing else in the cache directory), and on Windows the "
@@ -439,8 +470,8 @@ def command_usage(cmd):
         if keep:
             picked.append(line)
     text = "USAGE\n" + "\n".join(picked)
-    if cmd in ("info", "bench"):
-        flags = lines[lines.index("INFO FLAGS" if cmd == "info" else "BENCH FLAGS"):]
+    if cmd in ("info", "bench", "report"):
+        flags = lines[lines.index(f"{cmd.upper()} FLAGS"):]
         text += "\n\n" + "\n".join(flags[:flags.index("") if "" in flags else len(flags)])
     note = COMMAND_NOTES.get(cmd)
     return f"clearcote {cmd} -- {note}\n\n{text}" if note else text
@@ -601,6 +632,16 @@ def _parser():
     bench.add_argument("--headed", action="store_true")
     bench.add_argument("--force", action="store_true")
     bench.add_argument("--json", action="store_true")
+    rep = sub.add_parser("report", add_help=False)
+    rep.add_argument("url")
+    rep.add_argument("--proxy")
+    rep.add_argument("--headed", action="store_true")
+    rep.add_argument("--platform")
+    rep.add_argument("--fingerprint")
+    rep.add_argument("--wait", type=_at_least_one("wait"), default=20)
+    rep.add_argument("--note")
+    rep.add_argument("--no-screenshot", action="store_true")
+    rep.add_argument("-o", "--output")
     for name in ("install", "update"):
         p = sub.add_parser(name, add_help=False)
         p.add_argument("--version")
@@ -1000,7 +1041,7 @@ def _run(argv):
         return 0
     if argv[0] == "cloud":
         return _cloud(argv[1:])
-    known = ("info", "doctor", "bench", "install", "update", "clear-cache", "login", "logout", "serve", "connect")
+    known = ("info", "doctor", "bench", "report", "install", "update", "clear-cache", "login", "logout", "serve", "connect")
     if argv[0] not in known:
         fail(f"unknown command '{argv[0]}'. Run `clearcote --help`.", 2)
     if any(a in ("-h", "--help") for a in argv[1:]):
@@ -1059,6 +1100,33 @@ def _run(argv):
         else:
             for line in bench_lines(report):
                 _out(line)
+        return 0
+
+    if cmd == "report":
+        import time
+
+        from . import launch
+        from ._bench import proxy_label
+        from ._net import to_proxy_spec
+        from ._report import report_lines, run_report, write_report
+        if not re.match(r"^https?://", a.url, re.I):
+            fail("give the page as a full address, e.g. https://www.example.com/page", 2)
+        proxy = None
+        if a.proxy:
+            try:
+                proxy = to_proxy_spec(a.proxy)
+            except ValueError as e:
+                fail(str(e), 2)
+        _err("[clearcote] opening the page and watching it for "
+             f"{a.wait} s (nothing is clicked or typed) ...")
+        report = run_report(a.url, launch, lambda: _info_for_report(a.proxy),
+                            headless=not a.headed, proxy=proxy,
+                            proxy_label=proxy_label(proxy["server"]) if proxy else None,
+                            fingerprint=a.fingerprint, platform=a.platform, wait_sec=float(a.wait),
+                            screenshot=not a.no_screenshot, note=a.note)
+        path = write_report(report, a.output or time.strftime("clearcote-report-%Y%m%d-%H%M%S.json"))
+        for line in report_lines(report, os.path.abspath(path)):
+            _out(line)
         return 0
 
     if cmd in ("install", "update"):
