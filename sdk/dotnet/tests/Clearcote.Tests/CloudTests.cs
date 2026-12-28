@@ -302,6 +302,7 @@ public sealed class CloudTests : IAsyncLifetime
         new object[] { "LicenseKey", new LaunchOptions { LicenseKey = "cc_lic_x" } },
         new object[] { "Env", new LaunchOptions { Env = new Dictionary<string, string>() } },
         new object[] { "Socks5Udp", new LaunchOptions { Socks5Udp = true } },
+        new object[] { "ProxyPerContext", new LaunchOptions { ProxyPerContext = true } },
         new object[] { "AllowThirdPartyCookies", new LaunchOptions { AllowThirdPartyCookies = true } },
         new object[] { "ViewportSize", new LaunchOptions { ViewportSize = new ViewportSize { Width = 800, Height = 600 } } },
         new object[] { "FingerprintProfile", new LaunchOptions { FingerprintProfile = "x.json" } },

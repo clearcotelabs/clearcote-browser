@@ -66,6 +66,12 @@ packet came from, and sites that run their own STUN servers prove such an addres
 is kept, with a warning. With `Socks5Udp` and a `socks5://` proxy that relays UDP, WebRTC traffic really leaves from the
 exit, so there the looked-up address is kept.
 
+**A proxy per context.** WebRTC's address belongs to the whole browser, so a browser launched without a proxy would
+show this machine's IP in a context that has its own. Launch with `ProxyPerContext = true` and WebRTC gives no address.
+Without the option, `NewContextAsync(new() { Proxy = ... })` throws instead of leaking. Timezone and language still
+come from the launch, so set `TimezoneId` and `Locale` per context. With `ServeAsync` the option works too, but a client
+that connects gets no error without it. It is not available for a launch in Docker.
+
 In Docker (`Docker = true`), geoip works exactly as for a native launch (on by default): the SDK resolves the proxy's
 exit IP (or this machine's own IP without a proxy) before the container is started and hands the container the
 timezone and Accept-Language it resolved (any `Timezone` / `AcceptLanguage` you set yourself still wins). With

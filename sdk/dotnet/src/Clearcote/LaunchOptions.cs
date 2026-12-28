@@ -191,6 +191,13 @@ public partial class LaunchOptions : FingerprintOptions
     /// <para>Applies only to a socks5:// proxy; ignored otherwise. Needs a PRO engine 151 r17+, and
     /// a proxy that actually permits the ASSOCIATE command.</para>
     public bool Socks5Udp { get; set; }
+    /// Use a proxy per context: keeps this machine's IP out of WebRTC, which gives no address then, so each
+    /// <c>NewContextAsync(new() { Proxy = ... })</c> can run on its own proxy.
+    ///
+    /// <para>Without it such a call on a browser launched without a proxy throws, because WebRTC would show this
+    /// machine's own IP in that context too. Timezone and language stay the launch's: set TimezoneId and Locale
+    /// per context. With ServeAsync it does the same for WebRTC.</para>
+    public bool ProxyPerContext { get; set; }
     /// Keep the HTTP disk cache (scripts, styles, images) in this folder across runs, while the profile itself
     /// stays fresh: cookies and storage are new every run, only cached files carry over, so a site's assets come
     /// from disk instead of through the proxy again (measured: about 8 MB of proxy traffic per run down to about
