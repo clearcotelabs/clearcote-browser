@@ -236,7 +236,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.82.0"
+__version__ = "0.83.0"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
@@ -711,6 +711,8 @@ def _prepare(kwargs):
     stock_runtime = kwargs.pop("stock_runtime", None)  # engine r32+, None follows CLEARCOTE_STOCK_RUNTIME
     runtime_bindings = kwargs.pop("runtime_bindings", None)  # engine r54+, None follows CLEARCOTE_RUNTIME_BINDINGS
     kwargs.pop("license_through_proxy", None)  # consumed by _acquire_lease_from_kwargs
+    proxy_per_context = kwargs.pop("proxy_per_context", False)
+    own_ip = kwargs.pop("_cc_own_ip", None)  # _webrtc_shows_own_ip
     # serve() drives headless itself and pops it from kwargs, so it tells us explicitly.
     headed_flag = kwargs.pop("_cc_headed", None)
     headed = bool(headed_flag) if headed_flag is not None else kwargs.get("headless") is False
@@ -735,6 +737,12 @@ def _prepare(kwargs):
     # proxy without a UDP relay: no looked-up WebRTC IP (offline mode runs the licensed bundle)
     drop_auto_webrtc_ip(fp, geo_applied, proxy_opt,
                         bool(_cc_pro) or isinstance(outer_lease, _offline.OfflineLease), socks5_udp, quiet)
+    # Contexts will bring their own proxies: a looked-up WebRTC IP (and real STUN with it) would be this
+    # machine's in all of them. One the caller set stays.
+    if proxy_per_context and geo_applied[1]:
+        fp.pop("webrtc_ip", None)
+    if own_ip is not None and not proxy_opt and geo_applied[1] and fp.get("webrtc_ip"):
+        own_ip.append(True)
     # profile="auto" -> resolve a REAL captured fingerprint for this host and apply it as
     # fingerprint_profile. Deliberately does NOT set a seed: with no --fingerprint the farbling
     # machinery stays off, which is the whole reason this path survives strict scoring.
@@ -1199,7 +1207,73 @@ def _launch_on_throwaway_profile(prefix, kwargs):
     return context
 
 
-def _install_persistent_as_browser(context):
+def _proxy_identity(proxy):
+    """What makes two Playwright proxy settings the same exit: scheme, host, port and login (a
+    provider's login often picks the exit), wherever the login is written. None without a proxy."""
+    from urllib.parse import unquote, urlsplit
+
+    if isinstance(proxy, str):
+        proxy = {"server": proxy}
+    server = str((proxy or {}).get("server") or "").strip()
+    if not server:
+        return None
+    try:
+        url = urlsplit(server if "://" in server else "http://" + server)
+        address = (url.scheme.lower(), (url.hostname or "").lower(), url.port or (80 if url.scheme.lower() == "http" else None))
+    except ValueError:  # not a URL we can read: only the very same text counts as the same proxy
+        return (server, proxy.get("username"), proxy.get("password"))
+    return address + (proxy.get("username") or unquote(url.username or ""),
+                      proxy.get("password") or unquote(url.password or ""))
+
+
+def _refuse_other_proxy(proxy, launch_proxy):
+    """Raise when ``new_context(proxy=...)`` asks for a proxy the running browser does not use.
+
+    The context it returns is the one the browser started with, so the proxy could only be dropped,
+    and the site would then see this machine's own IP (or the launch proxy's)."""
+    if proxy is None or _proxy_identity(proxy) == _proxy_identity(launch_proxy):
+        return
+    raise ValueError(
+        "clearcote: new_context(proxy=...) cannot change the proxy of a running browser: launch() keeps one "
+        "profile, and new_context() returns that same context. Pass the proxy to launch(proxy=...) instead, "
+        "with one launch() per proxy; the timezone, language and WebRTC address then match it too. For a proxy "
+        "per context in one browser, launch with proxy_per_context=True (separate contexts, no WebRTC address).")
+
+
+def _webrtc_shows_own_ip(kwargs):
+    """Have :func:`_prepare` report into the returned list when this launch's WebRTC carries this machine's
+    own IP (a lookup filled it, no proxy): true for the whole browser, a context with a proxy included."""
+    return kwargs.setdefault("_cc_own_ip", [])
+
+
+def _refuse_context_proxy(kw):
+    """Raise when a context or page with its own proxy would still show this machine's IP over WebRTC."""
+    if _proxy_identity(kw.get("proxy")) is None:
+        return
+    raise ValueError(
+        "clearcote: this browser was launched without a proxy, so WebRTC shows this machine's own IP in every "
+        "context, also in one with its own proxy. Launch with proxy_per_context=True to use a proxy per context "
+        "(WebRTC then gives no address), or pass the proxy to launch(proxy=...).")
+
+
+def _install_context_proxy_guard(browser, own_ip):
+    """Put :func:`_refuse_context_proxy` in front of ``new_context`` and ``new_page`` when it applies."""
+    if not own_ip:
+        return
+    orig_new_page, orig_new_context = browser.new_page, browser.new_context
+
+    def new_page(**kw):
+        _refuse_context_proxy(kw)
+        return orig_new_page(**kw)
+
+    def new_context(**kw):
+        _refuse_context_proxy(kw)
+        return orig_new_context(**kw)
+
+    browser.new_page, browser.new_context = new_page, new_context
+
+
+def _install_persistent_as_browser(context, launch_proxy=None):
     """Make a persistent BrowserContext satisfy the code written against ``launch()``'s Browser.
 
     launch() has always returned a Playwright ``Browser`` and is documented as a drop-in, so the
@@ -1212,9 +1286,16 @@ def _install_persistent_as_browser(context):
     caller would get back exactly the browser this change exists to stop handing them. Two calls
     returning the same context is a visible, documented compromise; quietly returning a browser
     without a profile is not.
+
+    A ``proxy`` that differs from ``launch_proxy`` raises: ignoring it would send the traffic out
+    from the wrong IP (:func:`_refuse_other_proxy`).
     """
     if not hasattr(context, "new_context"):
-        context.new_context = lambda **_kw: context
+        def new_context(**kw):
+            _refuse_other_proxy(kw.get("proxy"), launch_proxy)
+            return context
+
+        context.new_context = new_context
     if not hasattr(context, "contexts"):
         context.contexts = [context]
     return context
@@ -1480,6 +1561,11 @@ def launch(cloud=None, **kwargs):
     relied on is preserved. Pass ``user_data_dir=`` to keep a profile instead (or call
     ``launch_persistent_context`` directly), and ``ephemeral_profile=False`` to opt back out.
 
+    A PROXY PER CONTEXT. ``proxy_per_context=True`` launches without a profile, so each
+    ``new_context(proxy=...)`` is a separate context on its own proxy, and keeps this machine's IP out of
+    WebRTC, which gives no address then. Without it such a call raises, because the site would see this
+    machine's own IP. Timezone and language stay the launch's: set ``timezone_id`` and ``locale`` per context.
+
     SHARED HTTP CACHE. ``http_cache_dir="<folder>"`` keeps the HTTP disk cache (scripts, styles, images)
     there across runs while the profile itself stays fresh: cookies and storage are new every run, only
     cached files carry over, so a site's assets come from disk instead of through the proxy again
@@ -1501,12 +1587,17 @@ def launch(cloud=None, **kwargs):
     # ephemeral_profile=False restores the pre-0.23 incognito launch. Kept because the persistent
     # path costs a directory create+delete per launch, which a caller spawning hundreds of
     # short-lived browsers may reasonably not want to pay for a CDM they never touch.
-    ephemeral = kwargs.pop("ephemeral_profile", True)
+    # proxy_per_context=True needs separate contexts, which only that launch has.
+    ephemeral = kwargs.pop("ephemeral_profile", True) and not kwargs.get("proxy_per_context")
     explicit_dir = kwargs.pop("user_data_dir", None)
     if explicit_dir is not None:
+        if kwargs.get("proxy_per_context"):
+            raise TypeError("clearcote: proxy_per_context=True needs separate contexts, and user_data_dir is one profile. "
+                            "Drop one of them.")
         return launch_persistent_context(explicit_dir, cloud=False, **kwargs)
     if ephemeral:
-        return _install_persistent_as_browser(_launch_on_throwaway_profile("clearcote-run-", kwargs))
+        launch_proxy = kwargs.get("proxy")
+        return _install_persistent_as_browser(_launch_on_throwaway_profile("clearcote-run-", kwargs), launch_proxy)
 
     refuse_without_profile(kwargs, "Leave ephemeral_profile on (the default), or use launch_persistent_context() or serve()")
     return _launch_incognito(kwargs)
@@ -1528,6 +1619,7 @@ def _launch_incognito(kwargs):
     reused = kwargs.pop("_cc_lease", None)
     owns_lease = reused is None
     lease = _acquire_lease_from_kwargs(kwargs) if owns_lease else _adopt_license_kwargs(kwargs, reused)
+    own_ip = _webrtc_shows_own_ip(kwargs)
     # seed reflects the merged/effective fingerprint (profile-aware) -> stable motor persona
     exe, args, pw_kwargs, humanize, show_cursor, seed = _prepare_or_release(
         kwargs, lease if owns_lease else None)
@@ -1571,6 +1663,7 @@ def _launch_incognito(kwargs):
     if engine_decides_color_scheme(exe):  # r32+: the persona's colour scheme, not Playwright's light
         install_color_scheme_default(browser)
     install_humanize(browser, humanize, show_cursor, seed=seed)
+    _install_context_proxy_guard(browser, own_ip)
     return browser
 
 

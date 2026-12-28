@@ -15,7 +15,7 @@ namespace Clearcote;
 public static partial class Clearcote
 {
     /// This SDK's version (kept in lockstep with the npm/PyPI SDKs).
-    public const string Version = "0.82.0";
+    public const string Version = "0.83.0";
 
     private static readonly SemaphoreSlim PwLock = new(1, 1);
     private static IPlaywright? _pw;
@@ -270,7 +270,11 @@ public static partial class Clearcote
         }
         await egressDrift.ConfigureAwait(false);   // a rotating proxy's warning lands before the launch returns
         // Every page and context it makes (and their popups) gets the persona of the fingerprint seed.
-        return (hz with { Seed = options.Fingerprint }).Wrap(browser);
+        var made = (hz with { Seed = options.Fingerprint }).Wrap(browser);
+        if (!ContextProxyGuard.Applies(options, prepared.Geo)) return made;
+        var guarded = ContextProxyGuard.Wrap(made);
+        if (LeaseReleases.TryGetValue(browser, out var release)) LeaseReleases.AddOrUpdate(guarded, release);
+        return guarded;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IBrowser, Task> LeaseReleases = new();
@@ -726,10 +730,15 @@ public static partial class Clearcote
     /// Proxy without a SOCKS5 UDP relay: no WebRTC IP from the geoip lookup (<see cref="GeoIp.DropAutoWebrtcIp"/>).
     /// Licensed = a licence key resolves (the PRO build) or offline mode (index.ts <c>!!pro || offline</c>);
     /// <c>o.Socks5Udp</c> is already what <see cref="PrepareLaunchAsync"/> resolved.
+    /// With <see cref="LaunchOptions.ProxyPerContext"/> it goes as well: contexts bring their own proxies, and the
+    /// looked-up address (and real STUN with it) would be this machine's in all of them.
     internal static void DropAutoWebrtcIp(LaunchOptions o, GeoIp.GeoipApplied geo)
-        => GeoIp.DropAutoWebrtcIp(o, geo, o.Proxy,
+    {
+        GeoIp.DropAutoWebrtcIp(o, geo, o.Proxy,
             licensed: Offline.OfflineKeyPath(o.OfflineKey) is not null || License.ResolveLicenseKey(o.LicenseKey) is not null,
             socks5Udp: o.Socks5Udp, quiet: o.Quiet);
+        if (o.ProxyPerContext && geo.AutoWebrtcIp) o.WebrtcIp = null;
+    }
 
     // ── launch lane: shared steps of LaunchAsync / LaunchPersistentContextAsync / ServeAsync ──
 

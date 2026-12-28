@@ -404,6 +404,13 @@ interface Socks5UdpOption {
    * Applies only to a `socks5://` proxy; ignored otherwise. Needs a PRO engine 151 r17+, and a
    * proxy that actually permits the ASSOCIATE command. */
   socks5Udp?: boolean;
+  /**
+   * Use a proxy per context: `launch()` runs without a profile, so each `newContext({ proxy })` is a separate
+   * context on its own proxy, and this machine's IP stays out of WebRTC, which gives no address then. Without
+   * it such a call throws, because the site would see this machine's own IP. Timezone and language stay the
+   * launch's: set `timezoneId` and `locale` per context. With `serve()` it does the same for WebRTC.
+   */
+  proxyPerContext?: boolean;
 }
 
 /** Local or cloud: the one switch, and the account a cloud launch uses (a local launch ignores the
@@ -1027,6 +1034,53 @@ async function launchOnThrowawayProfile(prefix: string, options: PersistentConte
   return context;
 }
 
+/** What makes two Playwright proxy settings the same exit: scheme, host, port and login (a provider's
+ * login often picks the exit), wherever the login is written. "" without a proxy. */
+function proxyIdentity(proxy: unknown): string {
+  const p = (typeof proxy === "string" ? { server: proxy } : proxy ?? {}) as Partial<PwProxy>;
+  const server = String(p.server ?? "").trim();
+  if (!server) return "";
+  try {
+    const url = new URL(server.includes("://") ? server : `http://${server}`);
+    // URL drops an http proxy's ":80", so "host" and "host:80" are the same here, as they are to Chrome.
+    return JSON.stringify([url.protocol, url.hostname.toLowerCase(), url.port,
+      p.username || decodeURIComponent(url.username), p.password || decodeURIComponent(url.password)]);
+  } catch { // not a URL we can read: only the very same text counts as the same proxy
+    return JSON.stringify([server, p.username, p.password]);
+  }
+}
+
+/** Throw when `newContext({ proxy })` or `newPage({ proxy })` asks for a proxy the running browser does
+ * not use: both stay in the context the browser started with, so the proxy could only be dropped, and
+ * the site would then see this machine's own IP (or the launch proxy's). */
+function refuseOtherProxy(method: string, proxy: unknown, launchProxy: unknown): void {
+  if (proxy === undefined || proxy === null || proxyIdentity(proxy) === proxyIdentity(launchProxy)) return;
+  throw new Error(
+    `clearcote: ${method}({ proxy }) cannot change the proxy of a running browser: launch() keeps one ` +
+    "profile, and newContext() returns that same context. Pass the proxy to launch({ proxy }) instead, " +
+    "with one launch() per proxy; the timezone, language and WebRTC address then match it too. For a proxy " +
+    "per context in one browser, launch with proxyPerContext: true (separate contexts, no WebRTC address).");
+}
+
+/** Make `newContext({ proxy })` and `newPage({ proxy })` throw on a browser whose WebRTC carries this
+ * machine's own IP: that holds for the whole browser, a context with its own proxy included.
+ * Exported for the tests. */
+export function installContextProxyGuard(browser: Browser): void {
+  const b = browser as unknown as Record<"newContext" | "newPage", (...a: unknown[]) => Promise<unknown>>;
+  for (const method of ["newContext", "newPage"] as const) {
+    const original = b[method];
+    b[method] = async (...a: unknown[]) => {
+      if (proxyIdentity((a[0] as { proxy?: unknown } | undefined)?.proxy)) {
+        throw new Error(
+          "clearcote: this browser was launched without a proxy, so WebRTC shows this machine's own IP in every " +
+          "context, also in one with its own proxy. Launch with proxyPerContext: true to use a proxy per context " +
+          "(WebRTC then gives no address), or pass the proxy to launch({ proxy }).");
+      }
+      return original.apply(browser, a);
+    };
+  }
+}
+
 /**
  * Make a persistent BrowserContext satisfy code written against launch()'s Browser.
  *
@@ -1035,10 +1089,23 @@ async function launchOnThrowawayProfile(prefix: string, options: PersistentConte
  * Widevine CDM and the component-updated state with it — handing back exactly the browser this
  * change exists to stop producing. Two calls returning the same context is a visible, documented
  * compromise; quietly returning a profile-less browser is not.
+ *
+ * A `proxy` that differs from `launchProxy` throws, for `newContext()` and `newPage()` alike: ignoring
+ * it would send the traffic out from the wrong IP ({@link refuseOtherProxy}). Exported for the tests.
  */
-function asBrowserLike(context: BrowserContext): Browser {
+export function asBrowserLike(context: BrowserContext, launchProxy?: unknown): Browser {
   const c = context as BrowserContext & { newContext?: unknown; contexts?: unknown };
-  if (c.newContext === undefined) c.newContext = async () => context;
+  if (c.newContext === undefined) {
+    c.newContext = async (o?: { proxy?: unknown }) => {
+      refuseOtherProxy("newContext", o?.proxy, launchProxy);
+      return context;
+    };
+    const origNewPage = context.newPage as (...a: unknown[]) => Promise<Page>;
+    (c as { newPage: unknown }).newPage = async (...a: unknown[]) => {
+      refuseOtherProxy("newPage", (a[0] as { proxy?: unknown } | undefined)?.proxy, launchProxy);
+      return origNewPage.apply(context, a);
+    };
+  }
   if (c.contexts === undefined) c.contexts = () => [context];
   return context as unknown as Browser;
 }
@@ -1159,10 +1226,14 @@ export async function launch(options: LaunchOptions | CloudLaunchOptions = {}): 
     userDataDir?: string;
   };
   if (userDataDir !== undefined) {
-    return asBrowserLike(await launchPersistentContext(userDataDir, { ...(restOpts as PersistentContextOptions), cloud: false }));
+    if (restOpts.proxyPerContext) {
+      throw new TypeError("clearcote: proxyPerContext needs separate contexts, and userDataDir is one profile. Drop one of them.");
+    }
+    return asBrowserLike(await launchPersistentContext(userDataDir, { ...(restOpts as PersistentContextOptions), cloud: false }), restOpts.proxy);
   }
-  if (ephemeralProfile !== false) {
-    return asBrowserLike(await launchOnThrowawayProfile("clearcote-run-", restOpts as PersistentContextOptions));
+  // proxyPerContext needs separate contexts, which only the launch without a profile has.
+  if (ephemeralProfile !== false && !restOpts.proxyPerContext) {
+    return asBrowserLike(await launchOnThrowawayProfile("clearcote-run-", restOpts as PersistentContextOptions), restOpts.proxy);
   }
   return launchIncognito(restOpts as LaunchOptions);
 }
@@ -1173,7 +1244,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
   // profile= a saved persona: its options are the base, explicit options override. ("auto" is
   // resolved later, once the executable is known.)
   const merged = mergeSavedProfile(options);
-  const { profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, encryptionKey, disablePrivacySandbox, executablePath: exeOption, args, geoip, humanize, showCursor, autoUpdate, cacheDir, quiet, widevine, crlset, crlsetTimeout, version, licenseKey, licenseApiBase, licenseThroughProxy, offlineKey, releaseChannel, allowThirdPartyCookies, transparentProxy, stockRuntime, runtimeBindings, ...rest } = merged;
+  const { profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, proxyPerContext, encryptionKey, disablePrivacySandbox, executablePath: exeOption, args, geoip, humanize, showCursor, autoUpdate, cacheDir, quiet, widevine, crlset, crlsetTimeout, version, licenseKey, licenseApiBase, licenseThroughProxy, offlineKey, releaseChannel, allowThirdPartyCookies, transparentProxy, stockRuntime, runtimeBindings, ...rest } = merged;
   // incognito has no profile to seed a CRLSet into (see ./crlset.ts): drop the options, warn if asked for
   if (crlset !== undefined && crlset !== null && crlset !== false) {
     process.stderr.write("clearcote: crlset: ephemeralProfile: false has no profile to seed a CRLSet into; launching without one\n");
@@ -1206,6 +1277,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
   const exe = await executablePath(offline ? { executablePath: exeOption, quiet } : { executablePath: exeOption, version, autoUpdate, cacheDir, quiet, releaseChannel, pro });  // capability-gated proxy route
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
+  if (proxyPerContext && geoApplied.autoWebrtcIp) delete fingerprint.webrtcIp;  // contexts bring their own proxies: not this machine's IP
   // Before the warnings below, so they judge the persona that will actually run (as in Python).
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
   // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
@@ -1297,6 +1369,7 @@ async function launchIncognito(options: LaunchOptions = {}): Promise<Browser> {
   // r32+: the persona's colour scheme reaches the page instead of Playwright's emulated light.
   if (engineDecidesColorScheme(exe)) installColorSchemeDefault(browser);
   installHumanize(browser, { humanize, showCursor, seed: fingerprint.fingerprint }); // seed => stable motor persona
+  if (!proxyOpt && geoApplied.autoWebrtcIp && fingerprint.webrtcIp) installContextProxyGuard(browser);
   await egressDrift;
   return browser;
 }
@@ -1355,7 +1428,7 @@ async function launchLocalPersistentContextNow(
   options: PersistentContextOptions = {}
 ): Promise<BrowserContext> {
   const merged = mergeSavedProfile(options);
-  const { profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, encryptionKey, disablePrivacySandbox, executablePath: exeOption, args, geoip, humanize, showCursor, autoUpdate, cacheDir, quiet, widevine, crlset, crlsetTimeout, version, licenseKey, licenseApiBase, licenseThroughProxy, offlineKey, releaseChannel, allowThirdPartyCookies, transparentProxy, stockRuntime, runtimeBindings, ...rest } = merged;
+  const { profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, proxyPerContext, encryptionKey, disablePrivacySandbox, executablePath: exeOption, args, geoip, humanize, showCursor, autoUpdate, cacheDir, quiet, widevine, crlset, crlsetTimeout, version, licenseKey, licenseApiBase, licenseThroughProxy, offlineKey, releaseChannel, allowThirdPartyCookies, transparentProxy, stockRuntime, runtimeBindings, ...rest } = merged;
   resolveHumanize(humanize); // true | "strict" | HumanizeOptions: an unknown option throws before anything starts
   const { fingerprint, rest: afterFp } = splitFingerprintOptions(rest);
   const { agent, rest: pwOptions } = splitAgentOptions(afterFp);
@@ -1380,6 +1453,7 @@ async function launchLocalPersistentContextNow(
   const exe = await executablePath(offline ? { executablePath: exeOption, quiet } : { executablePath: exeOption, version, autoUpdate, cacheDir, quiet, releaseChannel, pro });  // capability-gated proxy route
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
+  if (proxyPerContext && geoApplied.autoWebrtcIp) delete fingerprint.webrtcIp;  // contexts bring their own proxies: not this machine's IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect });
   // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
   const hostFonts = resolveHostFonts(fingerprint as Record<string, unknown>, userDataDir, { args, quiet });
@@ -1820,7 +1894,7 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   // Build the same stealth arg set as launch(), then launch the binary ourselves.
   const merged = mergeSavedProfile(launchOpts);
   const {
-    profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, encryptionKey, disablePrivacySandbox, executablePath: exeOption,
+    profile, profileSelect, extensions, portableProfile, shaderDialect, personaEnv, fontDirs, socks5Udp: socks5UdpOpt, proxyPerContext, encryptionKey, disablePrivacySandbox, executablePath: exeOption,
     args: userArgs, geoip, autoUpdate, cacheDir, quiet, widevine, version, licenseKey, licenseApiBase, licenseThroughProxy, offlineKey, releaseChannel, allowThirdPartyCookies, transparentProxy, stockRuntime, runtimeBindings, ...rest
   } = merged;
   const { fingerprint, rest: afterFp } = splitFingerprintOptions(rest);
@@ -1848,6 +1922,7 @@ async function serveNow(options: ServeOptions = {}): Promise<Server> {
   const exe = await executablePath(offline ? { executablePath: exeOption, quiet } : { executablePath: exeOption, version, autoUpdate, cacheDir, quiet, releaseChannel, pro });  // capability-gated proxy route
   ensureRunnableHere(exe);
   dropAutoWebrtcIp(fingerprint, geoApplied, proxyOpt, !!pro || offline, socks5Udp, quiet);  // proxy without a UDP relay: no looked-up WebRTC IP
+  if (proxyPerContext && geoApplied.autoWebrtcIp) delete fingerprint.webrtcIp;  // contexts bring their own proxies: not this machine's IP
   await applyProfileAuto(profile, fingerprint, exe, { quiet, licenseKey, licenseApiBase, profileSelect, licenseFallback });
   // The PC's own Microsoft fonts on a new Windows profile (./hostfonts.ts); asked first, like the touch choice.
   const hostFonts = resolveHostFonts(fingerprint as Record<string, unknown>, uddOption ?? null, { args: userArgs, quiet });

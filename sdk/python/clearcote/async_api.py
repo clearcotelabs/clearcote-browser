@@ -34,6 +34,7 @@ from . import (  # shared sync helpers
     _browser_process_files, _drop_cloud_credentials, _release_launch_token, _FIT, _call_geometry,
     _start_request_route, _close_route_with,
 )
+from . import _refuse_context_proxy, _webrtc_shows_own_ip
 from ._reqproxy import close_on_failure
 from .cloud import AsyncCloud, CloudError, CloudTimeoutError, cloud_requested, launch_cloud_async, verify_webhook
 from ._docker import docker_requested, launch_docker_async
@@ -210,6 +211,23 @@ def _install_headless_geometry(browser, args=None, geom=None):
     browser.new_page, browser.new_context = new_page, new_context
 
 
+def _install_context_proxy_guard(browser, own_ip):
+    """Async mirror of the sync guard: no context with its own proxy while WebRTC shows this machine's IP."""
+    if not own_ip:
+        return
+    orig_new_page, orig_new_context = browser.new_page, browser.new_context
+
+    async def new_page(**kw):
+        _refuse_context_proxy(kw)
+        return await orig_new_page(**kw)
+
+    async def new_context(**kw):
+        _refuse_context_proxy(kw)
+        return await orig_new_context(**kw)
+
+    browser.new_page, browser.new_context = new_page, new_context
+
+
 async def _start_driver():
     from playwright.async_api import async_playwright
     from ._pwevents import quiet_driver
@@ -291,7 +309,11 @@ async def launch(cloud=None, **kwargs):
     ``cloud=True`` (or ``CLEARCOTE_CLOUD=1`` with ``cloud`` unset) connects to a hosted session
     instead, exactly like the sync ``launch(cloud=True)``. On macOS it runs the native PRO build
     when licensed on Apple Silicon, else the Clearcote Docker image, as the sync ``launch()`` does
-    (``docker=True`` / ``docker=False`` force the choice)."""
+    (``docker=True`` / ``docker=False`` force the choice).
+
+    For a proxy per context (``browser.new_context(proxy=...)``) launch with ``proxy_per_context=True``:
+    WebRTC then gives no address. Without it such a call raises, because WebRTC would show this machine's
+    own IP in that context too."""
     if cloud_requested(cloud):
         return await launch_cloud_async(cloud, kwargs)
     _drop_cloud_credentials(kwargs)
@@ -316,6 +338,7 @@ async def _launch_incognito(kwargs):
     persona_env = kwargs.pop("persona_env", None)  # 1021 env mode (_personaenv.py): not a PW option
     font_dirs = check_font_dirs(kwargs.pop("font_dirs", None))  # Linux fontconfig dirs; a typo raises before the lease
     lease = await asyncio.to_thread(_acquire_lease_from_kwargs, kwargs)  # opt-in; None in free mode
+    own_ip = _webrtc_shows_own_ip(kwargs)
     exe, args, pw_kwargs, humanize, show_cursor, seed = await asyncio.to_thread(
         _prepare_releasing, kwargs, lease)
     launch_token = lease.bind_launch() if lease else None  # (file, release) or None; r23+ opt-in
@@ -359,6 +382,7 @@ async def _launch_incognito(kwargs):
     if await asyncio.to_thread(engine_decides_color_scheme, exe):  # r32+ (mirror sync)
         install_color_scheme_default_async(browser)
     await install_humanize(browser, humanize, show_cursor, seed=seed)
+    _install_context_proxy_guard(browser, own_ip)
     return browser
 
 

@@ -336,7 +336,7 @@ def test_launch_runs_the_native_build_when_licensed_on_apple_silicon(monkeypatch
         return "context"
 
     monkeypatch.setattr(clearcote, "_launch_on_throwaway_profile", native)
-    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda ctx: ("browser", ctx))
+    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda ctx, proxy=None: ("browser", ctx))
     assert clearcote.launch(license_key="cc_lic_mac", platform="macos") == ("browser", "context")
     assert seen["kwargs"]["license_key"] == "cc_lic_mac"
 
@@ -351,7 +351,7 @@ def test_launch_without_a_key_on_apple_silicon_runs_the_open_macos_pin(monkeypat
         return "context"
 
     monkeypatch.setattr(clearcote, "_launch_on_throwaway_profile", native)
-    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda ctx: ("browser", ctx))
+    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda ctx, proxy=None: ("browser", ctx))
     assert clearcote.launch(platform="macos") == ("browser", "context")
     assert not seen["kwargs"].get("license_key")
 

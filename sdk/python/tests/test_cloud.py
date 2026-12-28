@@ -64,7 +64,7 @@ def test_launch_routes_on_the_env(monkeypatch):
     seen = []
     monkeypatch.setattr(clearcote, "launch_cloud", lambda c, kw, **k: seen.append(("cloud", c, dict(kw))) or "B")
     monkeypatch.setattr(clearcote, "_launch_on_throwaway_profile", lambda p, kw: seen.append(("local", dict(kw))) or "L")
-    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda c: c)
+    monkeypatch.setattr(clearcote, "_install_persistent_as_browser", lambda c, proxy=None: c)
     monkeypatch.setenv("CLEARCOTE_CLOUD", "1")
     assert clearcote.launch(country="us") == "B"
     assert seen[-1] == ("cloud", None, {"country": "us"})

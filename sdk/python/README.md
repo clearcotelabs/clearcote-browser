@@ -301,6 +301,15 @@ browser = launch(
 
 **WebRTC won't leak your real IP.** Behind a proxy the browser sends no WebRTC UDP around it (the `disable_non_proxied_udp` policy is on by default) and gathers no ICE candidates, as Chrome does under that policy: your real IP never leaks, and the page sees no public address. Leave `webrtc_ip` unset behind a proxy. Since 0.71.0 a WebRTC IP the geoip lookup found is dropped behind a proxy (timezone, languages and location are still filled): no UDP leaves from the proxy's exit, so a candidate at that address would be one no packet came from, and sites that run their own STUN servers prove such an address fake. A `webrtc_ip` you set yourself is kept, with a warning. With `socks5_udp` and a `socks5://` proxy that relays UDP, WebRTC traffic really leaves from the exit, so there the looked-up address is kept. Without a proxy the engine *fabricates* the server-reflexive (`srflx`) candidate at `webrtc_ip` (this machine's own address, from geoip) and suppresses raw host candidates.
 
+**A proxy per context.** WebRTC's address belongs to the whole browser, so a browser launched without a proxy would show this machine's IP in a context that has its own. Launch with `proxy_per_context=True`: each context is then separate, and WebRTC gives no address. Without the option, `new_context(proxy=...)` raises instead of leaking. Timezone and language still come from the launch, so set them per context:
+
+```python
+browser = clearcote.launch(proxy_per_context=True)
+context = browser.new_context(proxy={"server": "http://host:port"}, timezone_id="Europe/Paris", locale="fr-FR")
+```
+
+With `serve()` the option keeps this machine's IP out of WebRTC too, but a client that connects gets no error without it. It is not available for a launch in Docker.
+
 **`context.request` and `page.request` use the proxy too.** Playwright sends its request API from the driver, not the browser, through the proxy in Playwright's own options. A proxy with credentials is handed to the engine instead (credentials in Playwright's options switch on request interception for the whole context, a detectable side effect), so from 0.59.0 the SDK starts a small proxy on `127.0.0.1` for the request API: it adds your credentials and tunnels to your proxy (HTTP, HTTPS or SOCKS5; SOCKS5 resolves names at the proxy). The browser itself still connects to your proxy directly. Before 0.59.0 these calls connected from your own IP. The request API still uses the Playwright driver's TLS stack, not Chrome's, so for requests a site should see as the browser, call `fetch` inside the page (`page.evaluate("fetch(url)")`). A client attached to `serve()` over CDP runs the request API in its own process, where the SDK cannot route it.
 
 ### Auto geo-match (`geoip`)
