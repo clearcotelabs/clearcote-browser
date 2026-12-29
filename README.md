@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/clyde.svg" alt="Clyde, the Clearcote chameleon" width="120" />
+<img src="docs/assets/readme-banner.png" alt="Clearcote: Chromium with the fingerprint built in, next to Clyde the chameleon" width="100%" />
 
 # Clearcote Browser
 
 **Blend in. Stay clear.**
 
-[![Release](https://img.shields.io/github/v/release/clearcotelabs/clearcote-browser?include_prereleases&label=release&style=flat-square&labelColor=07080a&color=38e0d6)](https://github.com/clearcotelabs/clearcote-browser/releases)
-[![npm](https://img.shields.io/npm/v/clearcote?style=flat-square&logo=npm&logoColor=white&label=npm&labelColor=07080a&color=CB3837)](https://www.npmjs.com/package/clearcote)
-[![PyPI](https://img.shields.io/pypi/v/clearcote?style=flat-square&logo=pypi&logoColor=white&label=pip&labelColor=07080a&color=3776AB)](https://pypi.org/project/clearcote/)
-[![NuGet](https://img.shields.io/nuget/v/Clearcote?style=flat-square&logo=nuget&logoColor=white&label=nuget&labelColor=07080a&color=004880)](https://www.nuget.org/packages/Clearcote)
-[![Docker](https://img.shields.io/docker/pulls/teamflatearth/clearcote?style=flat-square&logo=docker&logoColor=white&label=docker&labelColor=07080a&color=2496ED)](https://hub.docker.com/r/teamflatearth/clearcote)
-[![License](https://img.shields.io/badge/license-BSD--3--Clause-38e0d6?style=flat-square&labelColor=07080a)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white&labelColor=07080a)](https://discord.gg/WxvCjAnXZm)
-[![llms.txt](https://img.shields.io/badge/for%20agents-llms.txt-24292f?style=flat-square&logo=readme&logoColor=white)](llms.txt)
+[![Release](https://img.shields.io/github/v/release/clearcotelabs/clearcote-browser?include_prereleases&label=release&style=flat-square&labelColor=0d0f14&color=12b9ad)](https://github.com/clearcotelabs/clearcote-browser/releases)
+[![npm](https://img.shields.io/npm/v/clearcote?style=flat-square&logo=npm&logoColor=white&label=npm&labelColor=0d0f14&color=12b9ad)](https://www.npmjs.com/package/clearcote)
+[![PyPI](https://img.shields.io/pypi/v/clearcote?style=flat-square&logo=pypi&logoColor=white&label=pip&labelColor=0d0f14&color=12b9ad)](https://pypi.org/project/clearcote/)
+[![NuGet](https://img.shields.io/nuget/v/Clearcote?style=flat-square&logo=nuget&logoColor=white&label=nuget&labelColor=0d0f14&color=12b9ad)](https://www.nuget.org/packages/Clearcote)
+[![Docker](https://img.shields.io/docker/pulls/teamflatearth/clearcote?style=flat-square&logo=docker&logoColor=white&label=docker&labelColor=0d0f14&color=12b9ad)](https://hub.docker.com/r/teamflatearth/clearcote)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-12b9ad?style=flat-square&labelColor=0d0f14)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-12b9ad?style=flat-square&logo=discord&logoColor=white&labelColor=0d0f14)](https://discord.gg/WxvCjAnXZm)
+[![llms.txt](https://img.shields.io/badge/for%20agents-llms.txt-12b9ad?style=flat-square&logo=readme&logoColor=white&labelColor=0d0f14)](llms.txt)
 
 ### [Get the latest build with a free key →](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=hero-cta#free)
 
