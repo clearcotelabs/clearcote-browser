@@ -524,7 +524,8 @@ On a Linux host the SDK picks the software backend that matches the GPU the pers
 persona (Mesa/OpenGL) renders through Mesa's own GL — over the X display when one is reachable
 (headed, or headless with `DISPLAY` pointing at an Xvfb), otherwise over EGL when the host has Mesa's
 EGL (`libegl1` on Debian/Ubuntu) — and a Windows persona (Direct3D11) renders through SwiftShader,
-whose limits match Direct3D11. Your own `--use-angle=` / `--use-gl=` in `args` wins.
+whose limits match Direct3D11. A Linux persona with neither a display nor an EGL library also gets
+SwiftShader, so pages still have WebGL, and the SDK says once which package to install. Your own `--use-angle=` / `--use-gl=` in `args` wins.
 
 ### Hardened launch defaults
 

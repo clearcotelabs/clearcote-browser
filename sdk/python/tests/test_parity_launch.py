@@ -97,8 +97,42 @@ def test_linux_claim_prefers_mesa_over_egl_in_both_modes_else_over_the_display(m
     for env in ({"DISPLAY": ":99"}, {}):  # a dead local display, or none at all
         assert gpu_backend_args("linux", False, "linux", environ=env, mesa_egl=True) == [
             "--use-angle=gl-egl", "--ignore-gpu-blocklist"]
-        assert gpu_backend_args("linux", False, "linux", environ=env, mesa_egl=False) == []  # stays on SwiftShader
-        assert gpu_backend_args("linux", True, "linux", environ=env, mesa_egl=False) == []
+        assert gpu_backend_args("linux", False, "linux", environ=env, mesa_egl=False, egl_library=True) == []  # NVIDIA's EGL
+        assert gpu_backend_args("linux", True, "linux", environ=env, mesa_egl=False, egl_library=True) == []
+
+
+def test_linux_claim_without_egl_or_display_falls_back_and_says_so_once(monkeypatch, capsys):
+    # measured 2026-12-30: with no switch here the page has no WebGL context at all
+    from clearcote import _warnings
+    _xsock(monkeypatch, False)
+    monkeypatch.delenv("CLEARCOTE_NO_WARN", raising=False)
+    monkeypatch.setattr(_warnings, "_seen_notes", set())
+    bare = dict(environ={}, mesa_egl=False, egl_library=False)
+    fallback = ["--use-angle=swiftshader-webgl"]
+    assert gpu_backend_args("linux", False, "linux", quiet=True, **bare) == fallback
+    assert capsys.readouterr().err == ""  # quiet neither prints it nor uses it up
+    assert gpu_backend_args("linux", False, "linux", **bare) == fallback
+    err = capsys.readouterr().err
+    assert err.startswith("clearcote: warning: ") and "apt-get install -y libegl1" in err
+    assert gpu_backend_args("linux", False, "linux", **bare) == fallback
+    assert capsys.readouterr().err == ""
+    # nothing to warn about: a Windows claim, the caller's own backend, Mesa present, no persona, another host
+    monkeypatch.setattr(_warnings, "_seen_notes", set())
+    gpu_backend_args("windows", False, "linux", **bare)
+    assert gpu_backend_args("linux", False, "linux", ["--use-angle=vulkan"], **bare) == ["--ignore-gpu-blocklist"]
+    gpu_backend_args("linux", False, "linux", environ={}, mesa_egl=True, egl_library=True)
+    assert gpu_backend_args(None, False, "linux", **bare) == []
+    assert gpu_backend_args("linux", False, "win32", **bare) == []
+    assert capsys.readouterr().err == ""
+
+
+def test_egl_library_available(tmp_path):
+    from clearcote._launchopts import egl_library_available
+    (tmp_path / "libEGL.so.1").write_bytes(b"")
+    empty = [str(tmp_path / "missing")]
+    assert egl_library_available([str(tmp_path)], {})
+    assert not egl_library_available(empty, {})
+    assert egl_library_available(empty, {"LD_LIBRARY_PATH": "/nowhere:%s" % tmp_path}) or os.name == "nt"  # a drive colon splits
 
 
 def test_backend_choice_never_overrides_the_caller_or_other_hosts(monkeypatch):

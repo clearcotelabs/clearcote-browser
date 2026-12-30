@@ -861,7 +861,7 @@ public static partial class Clearcote
             // platform (read back from the built persona switch; absent = pass-through).
             baseList.AddRange(LaunchOpts.GpuBackendArgs(
                 fpArgs.Find(a => a.StartsWith(platFlag, System.StringComparison.Ordinal))?[platFlag.Length..],
-                extra.Headed, null, userArgs));
+                extra.Headed, null, userArgs, quiet: extra.Quiet));
             // Engine r47+ (pro-r47-04) on a Linux host: a software WebGPU adapter that wears the persona
             // under a Windows or macOS claim. Gated on the engine (an older one would show a raw SwiftShader
             // adapter), and never a switch twice: Playwright's own --enable-unsafe-swiftshader counts when kept.

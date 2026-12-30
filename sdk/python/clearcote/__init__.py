@@ -858,8 +858,8 @@ def _prepare(kwargs):
     base += gpu_blocklist_args(headed, sys.platform, user)
     # On a Linux host, render WebGL through the backend whose limits match the CLAIMED platform:
     # SwiftShader for a Windows claim (Direct3D11-like limits), Mesa for a Linux claim (over the X
-    # display, or over EGL when there is none). Pass-through has no persona to match. See gpu_backend_args.
-    base += gpu_backend_args(None if passthrough else persona_platform(fp), headed, sys.platform, user)
+    # display, or over EGL when there is none; SwiftShader plus a warning with neither). Pass-through has no persona to match. See gpu_backend_args.
+    base += gpu_backend_args(None if passthrough else persona_platform(fp), headed, sys.platform, user, quiet=quiet)
     # Engine r47+ (pro-r47-04) on a Linux host: a software WebGPU adapter that wears the persona under a
     # Windows or macOS claim. Gated on the engine (an older one would show a raw SwiftShader adapter),
     # and never a switch twice: Playwright's own --enable-unsafe-swiftshader counts when it is kept.

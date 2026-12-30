@@ -69,9 +69,13 @@ public class ParityLaunchTests : IDisposable
         // No EGL: a reachable X display still gives Mesa (desktop GL, the rarer real form) ...
         Assert.Equal(new[] { "--use-angle=gl", "--ignore-gpu-blocklist" }, LaunchOpts.GpuBackendArgs("linux", false, "linux", null, "remotehost:0", false));
         Assert.Equal(new[] { "--use-angle=gl" }, LaunchOpts.GpuBackendArgs("linux", true, "linux", null, "remotehost:0", false));
-        // ... and with neither, nothing (stays on SwiftShader), headless or headed.
-        Assert.Empty(LaunchOpts.GpuBackendArgs("linux", false, "linux", null, ":4242", false));
-        Assert.Empty(LaunchOpts.GpuBackendArgs("linux", true, "linux", null, ":4242", false));
+        // ... another vendor's libEGL (NVIDIA) and no display: the engine picks its own backend ...
+        Assert.Empty(LaunchOpts.GpuBackendArgs("linux", false, "linux", null, ":4242", false, true));
+        Assert.Empty(LaunchOpts.GpuBackendArgs("linux", true, "linux", null, ":4242", false, true));
+        // ... and with no libEGL at all, SwiftShader (measured 2026-12-30: with no switch the page has no WebGL).
+        Assert.Equal(new[] { "--use-angle=swiftshader-webgl" }, LaunchOpts.GpuBackendArgs("linux", false, "linux", null, ":4242", false, false, quiet: true));
+        Assert.Contains("apt-get install -y libegl1", LaunchOpts.WebglFallbackWarning);
+        Assert.Equal(new[] { "--ignore-gpu-blocklist" }, LaunchOpts.GpuBackendArgs("linux", false, "linux", new[] { "--use-angle=vulkan" }, ":4242", false, false));
         Assert.Equal(new[] { "--use-angle=gl-egl" }, LaunchOpts.GpuBackendArgs("linux", false, "linux", new[] { "--ignore-gpu-blocklist" }, ":4242", true));
         Assert.Equal(new[] { "--use-angle=swiftshader-webgl" }, LaunchOpts.GpuBackendArgs("windows", false, "linux", null, ":4242", true));
     }

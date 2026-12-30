@@ -51,6 +51,10 @@ public static class LaunchWarnings
     /// code the Python and Node SDKs use for a persona whose OS differs from the host's).
     public const string PlatformHostFonts = "platform-host-fonts";
 
+    /// The code of the once-per-process warning a Linux persona gets on a Linux host with no EGL library and no
+    /// display, where WebGL falls back to SwiftShader (see <see cref="LaunchOpts.GpuBackendArgs"/>).
+    public const string WebglNoEgl = "webgl-no-egl";
+
     /// The codes of the once-per-process warnings <see cref="LaunchOptions.StockRuntime"/> gives: on an engine
     /// without the switch, and on a cloud launch (see <see cref="LaunchOpts.StockRuntimeArgs"/>).
     public const string StockRuntimeUnsupported = "stock-runtime-unsupported";
