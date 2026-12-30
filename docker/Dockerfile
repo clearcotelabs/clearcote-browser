@@ -22,8 +22,8 @@ LABEL org.opencontainers.image.title="clearcote" \
       org.opencontainers.image.url="https://github.com/clearcotelabs/clearcote-browser" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 
-# Chromium runtime libraries + fontconfig. socat publishes Chrome's loopback-only DevTools port. xvfb
-# provides a virtual X display so the browser runs HEADFUL by default (headed Chrome avoids headless-mode
+# Chromium runtime libraries + fontconfig. xvfb provides a virtual X display so the browser runs
+# HEADFUL by default (headed Chrome avoids headless-mode
 # tells; see serve.py). libegl1 (with Mesa's EGL) lets a Linux persona render WebGL through Mesa under
 # CC_HEADLESS, with no display. tini runs as PID 1 (see ENTRYPOINT) so processes orphaned inside the
 # container are reaped. libatomic1: the Node binary inside the Playwright Python package (1.65+) links
@@ -39,7 +39,7 @@ LABEL org.opencontainers.image.title="clearcote" \
 # clones and change the Windows widths. Hard links, so nothing is stored twice; fonts-noto-core is then
 # removed (~50 MB, mostly faces we do not use) and the linked files stay.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      xz-utils ca-certificates socat xvfb libegl1 tini libatomic1 \
+      xz-utils ca-certificates xvfb libegl1 tini libatomic1 \
       libnss3 libnspr4 libgbm1 libasound2 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
       libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libxext6 libxrender1 libxcb1 \
       libpango-1.0-0 libcairo2 libx11-6 libexpat1 libdbus-1-3 libxi6 libxtst6 \
@@ -77,7 +77,7 @@ RUN mkdir -p /opt/xdg-cache \
 # ~180 MB download happens once rather than per container.
 VOLUME ["/opt/xdg-cache"]
 
-COPY serve.py idle_exit.py proxy_relay.py sandbox_check.py webrtc_ip.py /
+COPY serve.py cdp_front.py idle_exit.py proxy_relay.py sandbox_check.py webrtc_ip.py /
 COPY seccomp.json /etc/clearcote/seccomp.json
 # What the entrypoint does with the settings the SDKs pass (see SERVE_PROTOCOL in serve.py): 2 = takes
 # CC_SECRETS_FILE and CC_IDLE_EXIT_SECONDS, logs in to a proxy that needs a password, and reports what it
