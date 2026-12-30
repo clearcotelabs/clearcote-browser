@@ -60,6 +60,7 @@ headless-mode tells some detectors probe. Set `CC_HEADLESS=1` for the old pure-h
 | `CC_SCREEN` | `1920x1080x24` | pin a screen size: sizes Xvfb and is also the screen, work area and window the persona claims, headed or headless. **Unset (the default since SDK 0.60), the seed's own display is used**: the entrypoint asks the engine for the persona's screen, work area and scale, creates the virtual display at exactly that size and pins nothing, so a seed is the same machine in the container as in a native launch |
 | `CC_PIN_SCREEN` | `0` | neither: let the seed choose the claimed screen on the default `1920x1080` display (the two then disagree) |
 | `CC_PORT` | `9222` | exposed CDP port |
+| `CC_ALLOWED_HOSTS` | `browser.ns.svc.cluster.local` | extra host names clients may connect by, separated by commas — see [Connecting from another container](#connecting-from-another-container) |
 | `CC_WIDEVINE` | `1` \| `0` | seed the Widevine CDM — **auto-on for every desktop persona** (`windows`, `linux`, `macos`; since SDK 0.60, Windows claims only before) |
 | `CC_SHADER_DIALECT` | `hlsl` \| `0` | report ANGLE's translated shader as HLSL — **auto-on for `CC_PLATFORM=windows`** |
 | `CLEARCOTE_LICENSE_KEY` | `cc_lic_...` | use the licensed engine instead of the bundled open one — see below |
@@ -213,6 +214,15 @@ looked-up exit, the second row):
   got no server-reflexive candidate and an ICE error (701) for each STUN server, while pages loaded normally;
   given by name, UDP was not relayed and the candidates were the ones above. The SDKs ask the proxy first and
   launch without the relay when it refuses; their Docker launch does not take the `socks5_udp` option.
+
+## Connecting from another container
+
+Containers on the same Docker network connect by service or container name: `http://clearcote:9222`. Names without a
+dot and names under `.internal` (`host.docker.internal`) work as they are.
+
+Any other name with a dot is refused with `Host header is specified and is not an IP address or localhost`. That is
+Chrome's protection against web pages that point their own domain at your CDP port. If you connect by such a name
+yourself, for example a Kubernetes service, list it in `CC_ALLOWED_HOSTS`. Only list names you control.
 
 ## Security
 

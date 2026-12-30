@@ -12,7 +12,8 @@ CC_* env vars.
   # then, from the host:  playwright.chromium.connect_over_cdp("http://localhost:9222")
 
 Modern Chrome binds the DevTools endpoint to 127.0.0.1 only (a security restriction;
---remote-debugging-address is ignored), so we run a tiny socat TCP proxy to publish it.
+--remote-debugging-address is ignored), so a tiny TCP forwarder publishes it (cdp_front.py), which also lets
+clients in other containers connect by name (http://clearcote:9222).
 
 Chrome runs WITH its sandbox whenever the container allows it (sandbox_check.py): run the container with
 --security-opt seccomp=<the profile at /etc/clearcote/seccomp.json>. Without it, --no-sandbox, and a log
@@ -633,9 +634,11 @@ if _proxy:
         raise SystemExit(1)
 
 # publish the loopback-only DevTools endpoint: 0.0.0.0:$port -> 127.0.0.1:$internal
-subprocess.Popen(
-    ["socat", f"TCP-LISTEN:{port},fork,reuseaddr,bind=0.0.0.0", f"TCP:127.0.0.1:{internal}"]
-)
+# (cdp_front.py also answers for container names, which Chrome itself refuses)
+_front = subprocess.Popen([
+    sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "cdp_front.py"),
+    str(port), str(internal), os.environ.get("CC_ALLOWED_HOSTS", ""),
+], stdin=subprocess.PIPE)  # it exits when this pipe closes, so never after us
 
 # Display mode: default is HEADFUL on a virtual X display (Xvfb) — a real headed browser avoids
 # the headless-mode tells some detectors probe. Set CC_HEADLESS=1 to force pure-headless (no Xvfb).
@@ -783,12 +786,12 @@ if _lease and _lease.token:
         env["CLEARCOTE_RUN_TOKEN_FILE"] = _token_file
 
 # fingerprint_profile may be the capture JSON inline (tens of KB), which would bury every other log
-# line in the container -- summarise it instead of printing it. "socat", not "proxy", since CC_PROXY
+# line in the container -- summarise it instead of printing it. "forwarder", not "proxy", since CC_PROXY
 # now makes that word mean the upstream network proxy.
 _shown = dict(opts)
 if _shown.get("fingerprint_profile"):
     _shown["fingerprint_profile"] = "<%d bytes>" % len(str(_shown["fingerprint_profile"]))
-print(f"[clearcote] CDP endpoint on 0.0.0.0:{port} (socat -> chrome 127.0.0.1:{internal}) | persona={_shown}", flush=True)
+print(f"[clearcote] CDP endpoint on 0.0.0.0:{port} (forwarder -> chrome 127.0.0.1:{internal}) | persona={_shown}", flush=True)
 
 try:
     _idle_limit = int(os.environ.get("CC_IDLE_EXIT_SECONDS", "0") or 0)
