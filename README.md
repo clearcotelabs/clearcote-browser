@@ -14,6 +14,7 @@
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-12b9ad?style=flat-square&labelColor=0d0f14)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-join-12b9ad?style=flat-square&logo=discord&logoColor=white&labelColor=0d0f14)](https://discord.gg/WxvCjAnXZm)
 [![llms.txt](https://img.shields.io/badge/for%20agents-llms.txt-12b9ad?style=flat-square&logo=readme&logoColor=white&labelColor=0d0f14)](llms.txt)
+[![clearcotelabs/clearcote-browser MCP server](https://glama.ai/mcp/servers/clearcotelabs/clearcote-browser/badges/score.svg)](https://glama.ai/mcp/servers/clearcotelabs/clearcote-browser)
 
 ### [Get the latest build with a free key →](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=hero-cta#free)
 
