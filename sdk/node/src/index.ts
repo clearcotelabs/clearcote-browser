@@ -647,7 +647,7 @@ function assembleArgs(
     // (read back from the built persona switch; absent = pass-through). See gpuBackendArgs.
     base.push(...gpuBackendArgs(
       fpArgs.find((a) => a.startsWith("--fingerprint-platform="))?.slice("--fingerprint-platform=".length),
-      !!extra.headed, process.platform, userArgs));
+      !!extra.headed, process.platform, userArgs, process.env, undefined, undefined, extra.quiet));
     // Engine r47+ (pro-r47-04) on a Linux host: a software WebGPU adapter that wears the persona under
     // a Windows or macOS claim. Gated on the engine (an older one would show a raw SwiftShader
     // adapter), and never a switch twice: Playwright's own --enable-unsafe-swiftshader counts when kept.

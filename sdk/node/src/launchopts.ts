@@ -981,6 +981,18 @@ export function mesaEglAvailable(libDirs: readonly string[] = EGL_LIB_DIRS): boo
   });
 }
 
+/** Whether the system `libEGL.so.1` is here, of any vendor (Mesa, NVIDIA), also through LD_LIBRARY_PATH. */
+export function eglLibraryAvailable(libDirs: readonly string[] = EGL_LIB_DIRS, env: NodeJS.ProcessEnv = process.env): boolean {
+  const own = (env.LD_LIBRARY_PATH ?? "").split(":").filter(Boolean);
+  return [...own, ...libDirs].some((d) => existsSync(join(d, "libEGL.so.1")));
+}
+
+export const WEBGL_FALLBACK_WARNING =
+  "this machine has no EGL library (libEGL.so.1) and no X display, so a Linux persona cannot render WebGL " +
+  "through Mesa and pages would get no WebGL at all. WebGL runs on SwiftShader instead, whose limits differ from " +
+  "a real Linux Chrome's. Install Mesa's EGL for a closer match (Debian/Ubuntu: apt-get install -y libegl1), or " +
+  "run under Xvfb.";
+
 /**
  * The ANGLE backend whose WebGL surface matches the platform the page is TOLD it is, on a Linux host
  * (mirrors Python's gpu_backend_args; measured 2026-10-06 and 2026-10-08 on a GPU-less Linux host
@@ -1000,7 +1012,12 @@ export function mesaEglAvailable(libDirs: readonly string[] = EGL_LIB_DIRS): boo
  *   63 captures) and its limits — with or without an X display, headed or headless (measured under
  *   Xvfb). So a Linux claim gets `gl-egl` whenever the host has Mesa's EGL (mesaEglAvailable), in
  *   BOTH modes, so headless and headed show one WebGL surface. Without EGL but with an X display,
- *   `--use-angle=gl` (desktop GL, the rarer real form); with neither, SwiftShader stays.
+ *   `--use-angle=gl` (desktop GL, the rarer real form).
+ * - A Linux claim with no display and no `libEGL.so.1` at all had NO WebGL context (measured 2026-12-30,
+ *   headless on Debian 12: Playwright's install-deps does not add libegl1). It gets
+ *   `--use-angle=swiftshader-webgl`, which renders there, and a warning once per process that names the
+ *   package. A libEGL without Mesa's vendor library (an NVIDIA driver) is left to the engine, so a real
+ *   GPU is never swapped for software.
  * - Mesa needs `--ignore-gpu-blocklist` on a GPU-less host or Chromium disables WebGL outright.
  *   Headed launches already carry it (gpuBlocklistArgs); headless ones get it here. That holds for
  *   a caller's OWN `--use-angle=` / `--use-gl=` too: measured, a headless launch with the caller's
@@ -1008,7 +1025,7 @@ export function mesaEglAvailable(libDirs: readonly string[] = EGL_LIB_DIRS): boo
  *   backend. Their backend choice is kept; only the override is added.
  *
  * `claimedPlatform` undefined (pass-through: no persona) adds nothing, nor does a host other than
- * Linux. `mesaEgl` undefined probes this host; tests pass true/false.
+ * Linux. `mesaEgl` and `eglLibrary` undefined probe this host; tests pass true/false.
  */
 export function gpuBackendArgs(
   claimedPlatform: string | undefined,
@@ -1017,6 +1034,8 @@ export function gpuBackendArgs(
   userArgs: readonly string[] = [],
   env: NodeJS.ProcessEnv = process.env,
   mesaEgl?: boolean,
+  eglLibrary?: boolean,
+  quiet?: boolean,
 ): string[] {
   if (claimedPlatform === undefined || platform !== "linux") return [];
   const blocklist = headed || userArgs.includes("--ignore-gpu-blocklist") ? [] : ["--ignore-gpu-blocklist"];
@@ -1029,7 +1048,11 @@ export function gpuBackendArgs(
     let backend: string;
     if (mesaEgl ?? mesaEglAvailable()) backend = "--use-angle=gl-egl";
     else if (xDisplayAvailable(env)) backend = "--use-angle=gl";
-    else return [];
+    else if (eglLibrary ?? eglLibraryAvailable(EGL_LIB_DIRS, env)) return []; // another vendor's EGL: the engine picks its own backend
+    else {
+      warnOnce("webgl-no-egl", WEBGL_FALLBACK_WARNING, quiet);
+      return ["--use-angle=swiftshader-webgl"];
+    }
     return [backend, ...blocklist];
   }
   return [];

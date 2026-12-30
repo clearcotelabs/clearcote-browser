@@ -714,6 +714,21 @@ public static class LaunchOpts
         });
     }
 
+    /// Whether the system <c>libEGL.so.1</c> is here, of any vendor (Mesa, NVIDIA), also through LD_LIBRARY_PATH.
+    public static bool EglLibraryAvailable(IEnumerable<string>? libDirs = null, string? ldLibraryPath = null)
+    {
+        var own = (ldLibraryPath ?? System.Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") ?? "")
+            .Split(':', StringSplitOptions.RemoveEmptyEntries);
+        return own.Concat(libDirs ?? EglLibDirs).Any(d => System.IO.File.Exists(System.IO.Path.Combine(d, "libEGL.so.1")));
+    }
+
+    /// The warning <see cref="GpuBackendArgs"/> gives when a Linux persona has to render WebGL on SwiftShader.
+    public const string WebglFallbackWarning =
+        "this machine has no EGL library (libEGL.so.1) and no X display, so a Linux persona cannot render WebGL " +
+        "through Mesa and pages would get no WebGL at all. WebGL runs on SwiftShader instead, whose limits differ from " +
+        "a real Linux Chrome's. Install Mesa's EGL for a closer match (Debian/Ubuntu: apt-get install -y libegl1), or " +
+        "run under Xvfb.";
+
     /// The ANGLE backend whose WebGL surface matches the platform the page is TOLD it is, on a Linux
     /// host (mirrors Python's gpu_backend_args; measured 2026-10-06 and 2026-10-08 on a GPU-less Linux
     /// host against real captures). A Windows claim names Direct3D11: ANGLE's OpenGL backend (Mesa)
@@ -726,17 +741,22 @@ public static class LaunchOpts
     /// with or without an X display, headed or headless (measured under Xvfb). So a Linux claim gets
     /// <c>gl-egl</c> whenever the host has Mesa's EGL (<see cref="MesaEglAvailable"/>), in BOTH modes,
     /// so headless and headed show one WebGL surface. Without EGL but with an X display,
-    /// <c>--use-angle=gl</c> (desktop GL, the rarer real form); with neither, SwiftShader stays.
+    /// <c>--use-angle=gl</c> (desktop GL, the rarer real form).
+    /// With no display and no <c>libEGL.so.1</c> at all a Linux claim had NO WebGL context (measured 2026-12-30,
+    /// headless on Debian 12: Playwright's install-deps does not add libegl1), so it gets
+    /// <c>--use-angle=swiftshader-webgl</c>, which renders there, and a warning once per process that names the
+    /// package. A libEGL without Mesa's vendor library (an NVIDIA driver) is left to the engine, so a real GPU
+    /// is never swapped for software.
     /// Mesa needs <c>--ignore-gpu-blocklist</c> on a GPU-less host or Chromium disables WebGL outright:
     /// headed launches already carry it (<see cref="GpuBlocklistArgs"/>), headless ones get it here.
     /// That holds for a caller's OWN <c>--use-angle=</c> / <c>--use-gl=</c> too: measured, a headless
     /// launch with the caller's <c>gl-egl</c> or <c>gl</c> and no blocklist override had NO WebGL
     /// context at all, a louder tell than any backend. Their backend choice is kept; only the override
     /// is added. A null claim (pass-through) or a host other than Linux adds nothing.
-    /// <paramref name="mesaEgl"/> null probes this host; tests pass true/false.
+    /// <paramref name="mesaEgl"/> and <paramref name="eglLibrary"/> null probe this host; tests pass true/false.
     public static List<string> GpuBackendArgs(string? claimedPlatform, bool headed, string? osTag = null,
                                               IEnumerable<string>? userArgs = null, string? display = null,
-                                              bool? mesaEgl = null)
+                                              bool? mesaEgl = null, bool? eglLibrary = null, bool quiet = false)
     {
         if (claimedPlatform is null || (osTag ?? Native.OsTag) != "linux") return new();
         var user = userArgs?.ToList() ?? new List<string>();
@@ -752,7 +772,12 @@ public static class LaunchOpts
             string backend;
             if (mesaEgl ?? MesaEglAvailable()) backend = "--use-angle=gl-egl";
             else if (XDisplayAvailable(display)) backend = "--use-angle=gl";
-            else return new();
+            else if (eglLibrary ?? EglLibraryAvailable()) return new();   // another vendor's EGL: the engine picks its own backend
+            else
+            {
+                LaunchWarnings.EmitOnce(new[] { new LaunchWarnings.Warning(LaunchWarnings.WebglNoEgl, WebglFallbackWarning) }, quiet);
+                return new() { "--use-angle=swiftshader-webgl" };
+            }
             return new List<string> { backend }.Concat(blocklist).ToList();
         }
         return new();

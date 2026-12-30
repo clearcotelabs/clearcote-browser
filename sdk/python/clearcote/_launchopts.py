@@ -1047,7 +1047,22 @@ def mesa_egl_available(lib_dirs=EGL_LIB_DIRS):
         glob.glob(os.path.join(d, "libgallium-*.so")) for d in lib_dirs)
 
 
-def gpu_backend_args(claimed_platform, headed, platform=None, user_args=(), environ=None, mesa_egl=None):
+def egl_library_available(lib_dirs=EGL_LIB_DIRS, environ=None):
+    """Whether the system ``libEGL.so.1`` is here, of any vendor (Mesa, NVIDIA), also through LD_LIBRARY_PATH."""
+    env = os.environ if environ is None else environ
+    dirs = [d for d in (env.get("LD_LIBRARY_PATH") or "").split(":") if d] + list(lib_dirs)
+    return any(os.path.exists(os.path.join(d, "libEGL.so.1")) for d in dirs)
+
+
+WEBGL_FALLBACK_WARNING = (
+    "this machine has no EGL library (libEGL.so.1) and no X display, so a Linux persona cannot render WebGL "
+    "through Mesa and pages would get no WebGL at all. WebGL runs on SwiftShader instead, whose limits differ from "
+    "a real Linux Chrome's. Install Mesa's EGL for a closer match (Debian/Ubuntu: apt-get install -y libegl1), or "
+    "run under Xvfb.")
+
+
+def gpu_backend_args(claimed_platform, headed, platform=None, user_args=(), environ=None, mesa_egl=None,
+                     egl_library=None, quiet=False):
     """The ANGLE backend whose WebGL surface matches the platform the page is TOLD it is, on a Linux host.
 
     A persona's renderer string names a GPU and an API; the limits, the API suffix and the extension
@@ -1065,8 +1080,12 @@ def gpu_backend_args(claimed_platform, headed, platform=None, user_args=(), envi
       (an exact match for 60 of 63 captures) and its limits -- with or without an X display, headed
       or headless (measured under Xvfb). So a Linux claim gets ``gl-egl`` whenever the host has
       Mesa's EGL (mesa_egl_available), in BOTH modes, so headless and headed show one WebGL surface.
-      Without EGL but with an X display, ``--use-angle=gl`` (desktop GL, the rarer real form); with
-      neither, SwiftShader stays.
+      Without EGL but with an X display, ``--use-angle=gl`` (desktop GL, the rarer real form).
+    * A Linux claim with no display and no ``libEGL.so.1`` at all had NO WebGL context (measured
+      2026-12-30, headless on Debian 12: Playwright's install-deps does not add libegl1). It gets
+      ``--use-angle=swiftshader-webgl``, which renders there, and a warning once per process that names
+      the package. A libEGL without Mesa's vendor library (an NVIDIA driver) is left to the engine, so a
+      real GPU is never swapped for software.
     * Mesa needs ``--ignore-gpu-blocklist`` on a GPU-less host or Chromium disables WebGL outright.
       Headed launches already carry it (gpu_blocklist_args); headless ones get it here. That holds
       for a caller's OWN ``--use-angle=`` / ``--use-gl=`` too: measured, a headless launch with the
@@ -1074,7 +1093,7 @@ def gpu_backend_args(claimed_platform, headed, platform=None, user_args=(), envi
       tell than any backend. Their backend choice is kept; only the override is added.
 
     ``claimed_platform`` None (pass-through: no persona) adds nothing, nor does any host other than
-    Linux. ``mesa_egl`` None probes this host; tests pass True/False."""
+    Linux. ``mesa_egl`` and ``egl_library`` None probe this host; tests pass True/False."""
     platform = sys.platform if platform is None else platform
     if claimed_platform is None or not str(platform).startswith("linux"):
         return []
@@ -1090,8 +1109,12 @@ def gpu_backend_args(claimed_platform, headed, platform=None, user_args=(), envi
             backend = "--use-angle=gl-egl"
         elif x_display_available(environ):
             backend = "--use-angle=gl"
+        elif egl_library_available(environ=environ) if egl_library is None else egl_library:
+            return []  # another vendor's EGL: the engine picks its own backend
         else:
-            return []
+            from ._warnings import warn_once
+            warn_once("webgl-no-egl", WEBGL_FALLBACK_WARNING, quiet)
+            return ["--use-angle=swiftshader-webgl"]
         return [backend] + blocklist
     return []
 

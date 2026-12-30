@@ -73,11 +73,35 @@ describe("GPU launch defaults (#1 + #2)", () => {
     expect(gpuBackendArgs("linux", true, "linux", [], remote, false)).toEqual(["--use-angle=gl"]);
     for (const env of [{}, { DISPLAY: ":4242" }] as NodeJS.ProcessEnv[]) { // none, or no such socket
       expect(gpuBackendArgs("linux", false, "linux", [], env, true)).toEqual(["--use-angle=gl-egl", "--ignore-gpu-blocklist"]);
-      expect(gpuBackendArgs("linux", false, "linux", [], env, false)).toEqual([]); // stays on SwiftShader
-      expect(gpuBackendArgs("linux", true, "linux", [], env, false)).toEqual([]);
+      expect(gpuBackendArgs("linux", false, "linux", [], env, false, true)).toEqual([]); // NVIDIA's EGL
+      expect(gpuBackendArgs("linux", true, "linux", [], env, false, true)).toEqual([]);
     }
     expect(gpuBackendArgs("linux", false, "linux", ["--ignore-gpu-blocklist"], {}, true)).toEqual(["--use-angle=gl-egl"]);
     expect(gpuBackendArgs("windows", false, "linux", [], {}, true)).toEqual(["--use-angle=swiftshader-webgl"]);
+  });
+
+  it("falls back to SwiftShader, and says so once, for a Linux claim with no EGL library and no display", () => {
+    // measured 2026-12-30: with no switch here the page has no WebGL context at all
+    vi.stubEnv("CLEARCOTE_NO_WARN", "");
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const run = (claim: string | undefined, args: string[] = [], quiet = false, platform: NodeJS.Platform = "linux") =>
+        gpuBackendArgs(claim, false, platform, args, {}, false, false, quiet);
+      // nothing to warn about: a Windows claim, the caller's own backend, no persona, another host
+      run("windows");
+      expect(run("linux", ["--use-angle=vulkan"])).toEqual(["--ignore-gpu-blocklist"]);
+      expect(run(undefined)).toEqual([]);
+      expect(run("linux", [], false, "win32")).toEqual([]);
+      expect(run("linux", [], true)).toEqual(["--use-angle=swiftshader-webgl"]); // quiet neither prints it nor uses it up
+      expect(err).not.toHaveBeenCalled();
+      expect(run("linux")).toEqual(["--use-angle=swiftshader-webgl"]);
+      expect(run("linux")).toEqual(["--use-angle=swiftshader-webgl"]);
+      expect(err).toHaveBeenCalledTimes(1);
+      expect(String(err.mock.calls[0][0])).toMatch(/^clearcote: warning: .*apt-get install -y libegl1/);
+    } finally {
+      err.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("mesaEglAvailable needs libEGL, Mesa's EGL vendor and a software rasterizer", () => {
