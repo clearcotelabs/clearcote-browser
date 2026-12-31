@@ -1,5 +1,14 @@
 # clearcote-mcp changelog
 
+## Unreleased
+
+- The user can move the browser to Clearcote cloud, and back, from the browser extension (`CLEARCOTE_API_KEY` needed). It
+  starts empty: no tab and no shared login goes along. The agent is told in `browser_restarted`.
+- A shared login goes to a cloud browser only when its user agreed to that for this login. Accounts that open other sites
+  (Google and the like) are refused there. An extension from before this version cannot share with a cloud browser.
+- `CLEARCOTE_COUNTRY`: the country a cloud browser goes online from, required before a login is shared with it. The
+  server asks for the same address again when a session is replaced.
+
 ## 0.4.1
 
 - A browser that ends by itself (its window was closed, a crash) is cleaned up at once: its temporary profile, which holds

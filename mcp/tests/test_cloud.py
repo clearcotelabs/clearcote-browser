@@ -1,8 +1,10 @@
 """Cloud mode (CLEARCOTE_CLOUD=1) and the run_task tool, against a fake hosted API. No browser and no
 network: the SDK's cloud launch is stood in for, and run_task talks to a local HTTP server that
 answers the two runs endpoints it calls (POST /api/v1/runs, GET /api/v1/runs/{id})."""
+import asyncio
 import importlib
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -249,3 +251,82 @@ async def test_run_task_errors_are_structured(fake_api, monkeypatch):
     monkeypatch.setenv("CLEARCOTE_API_KEY", "wrong")
     r = await S._safe(S.run_task)("t")
     assert r["status"] == "error" and "CloudError" in r["error"]
+
+
+@pytest.mark.skipif(os.environ.get("CLEARCOTE_MCP_BROWSER_TESTS") != "1",
+                    reason="drives a real Clearcote browser; set CLEARCOTE_MCP_BROWSER_TESTS=1")
+def test_a_real_browser_moves_to_the_cloud_without_its_login(monkeypatch):
+    """The hosted API is a stand-in that hands out a second local browser; the SDK and both browsers are real."""
+    import clearcote
+    from clearcote_mcp import _link
+    made, ended, seen = [], [], []
+
+    class H(BaseHTTPRequestHandler):
+        def answer(self, body, status=200, kind="application/json"):
+            self.send_response(status)
+            self.send_header("content-type", kind)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+            if self.path != "/api/v1/browsers":
+                ended.append(self.path)
+                return self.answer(b"{}")
+            made.append(body)
+            self.answer(json.dumps({"id": "bs_1", "worker": "w", "connectUrl": hosted.cdp_url}).encode(), 201)
+
+        def do_DELETE(self):
+            ended.append(self.path)
+            self.answer(b"{}")
+
+        def do_GET(self):
+            seen.append(self.headers.get("cookie") or "")
+            self.answer(b"<title>x</title>", kind="text/html")
+
+        def log_message(self, *_a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    port = srv.server_address[1]
+    for name, value in {"_lock": None, "_browser": None, "_place": None, "_closed": None, "_news": None}.items():
+        monkeypatch.setattr(S, name, value)
+    for name, value in {"API_KEY": KEY, "API_URL": f"http://127.0.0.1:{port}", "ALLOW_PRIVATE_EGRESS": "1"}.items():
+        monkeypatch.setenv("CLEARCOTE_" + name, value)
+    for name in ("CLOUD", "PROXY", "COUNTRY"):
+        monkeypatch.delenv("CLEARCOTE_" + name, raising=False)
+    S._logins.clear()
+    hosted = clearcote.serve(quiet=True, headless=True)
+
+    def login(value, cloud):
+        return _link.parse_login({"site": "shop.localtest.me", "cloud": cloud, "cookies": [
+            {"name": "sid", "value": value, "domain": "shop.localtest.me", "path": "/", "hostOnly": True}]})
+    url = f"http://shop.localtest.me:{port}/page"
+
+    async def visit():
+        seen.clear()
+        assert (await S.navigate(url))["status"] == "ok"
+        return seen[0]
+
+    async def go():
+        try:
+            await S._take_login(login("home", False))
+            assert await visit() == "sid=home"
+            assert (await S._set_place(True, "nl"))["moved"]
+            assert made[0]["country"] == "nl" and made[0]["proxySession"].startswith("mcp-")
+            assert await visit() == ""                      # nothing came along
+            await S._take_login(login("away", True))
+            assert await visit() == "sid=away"
+            assert (await S._set_place(False, None))["moved"] and ended
+            assert await visit() == ""
+        finally:
+            if S._browser is not None:
+                await S._browser.close()
+    try:
+        asyncio.run(go())
+    finally:
+        S._logins.clear()
+        hosted.close()
+        srv.shutdown()
+        srv.server_close()
