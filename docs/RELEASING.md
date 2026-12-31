@@ -96,6 +96,9 @@ zip -r ~/clearcoat/dist/clearcoat-win-x64.zip \
     *.pak *.bin *.dat *.json locales \
     libEGL.dll libGLESv2.dll d3dcompiler_47.dll \
     vk_swiftshader.dll vulkan-1.dll VkICD_mock_icd.dll VkLayer_khronos_validation.dll
+# DXC pair (dawn_use_built_dxc = true): the built dxcompiler.dll + the SDK's signed dxil.dll.
+zip -j ~/clearcoat/dist/clearcoat-win-x64.zip dxcompiler.dll \
+    "$(ls ~/clearcoat/wintoolchain/Windows\ Kits/10/bin/*/x64/dxil.dll | sort -V | tail -1)"
 echo "staged:"; unzip -l ~/clearcoat/dist/clearcoat-win-x64.zip | tail -1
 EOF
 ```

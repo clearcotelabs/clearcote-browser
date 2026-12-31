@@ -65,7 +65,11 @@ proprietary_codecs = true
 ffmpeg_branding = "Chrome"
 
 # --- Cross-build hygiene --- (enable_nacl is not set for Windows: the 151 build leaves it at default)
-dawn_use_built_dxc = false
+# DXC on: Dawn builds dxcompiler.dll from the DirectXShaderCompiler source Chromium pins, so WebGPU
+# offers shader-f16 / subgroups / subgroup-size-control where the adapter can run them, as Chrome
+# does (issue #78). dxil.dll (Microsoft's signed validator) has no source target: 05-package.sh adds
+# it from the Windows SDK in the cross toolchain and refuses a package that lacks either DLL.
+dawn_use_built_dxc = true
 treat_warnings_as_errors = false
 fatal_linker_warnings = false
 v8_drumbrake_bounds_checks = true

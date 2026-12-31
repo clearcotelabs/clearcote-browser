@@ -26,6 +26,18 @@ if [ "$TARGET" = "windows" ]; then
     *.pak *.bin *.dat *.json locales \
     libEGL.dll libGLESv2.dll d3dcompiler_47.dll \
     vk_swiftshader.dll vulkan-1.dll VkICD_mock_icd.dll VkLayer_khronos_validation.dll
+  # DXC pair (WebGPU shader-f16 / subgroups). A build with dawn_use_built_dxc = true must ship both
+  # dxcompiler.dll (built) and dxil.dll (Microsoft's signed validator, from the toolchain's Windows
+  # SDK); a build without it ships neither. Refuse a package that would be FXC-only by accident.
+  if grep -Eq '^[[:space:]]*dawn_use_built_dxc[[:space:]]*=[[:space:]]*true' "$OUT/args.gn"; then
+    DXIL_SRC="${DXIL_SRC:-$(ls "$WORK/wintoolchain/Windows Kits/10/bin/"*/x64/dxil.dll 2>/dev/null | sort -V | tail -1)}"
+    [ -f "$OUT/dxcompiler.dll" ] || { echo "ERROR: DXC is on but $OUT/dxcompiler.dll was not built"; rm -f "$DIST/$ASSET"; exit 1; }
+    [ -n "$DXIL_SRC" ] && [ -f "$DXIL_SRC" ] || { echo "ERROR: DXC is on but dxil.dll was not found (set DXIL_SRC)"; rm -f "$DIST/$ASSET"; exit 1; }
+    zip -j "$DIST/$ASSET" "$OUT/dxcompiler.dll" "$DXIL_SRC"
+    echo "DXC: dxcompiler.dll (built) + dxil.dll ($DXIL_SRC, sha256 $(sha256sum "$DXIL_SRC" | cut -c1-16)...)"
+  else
+    echo "DXC: off in args.gn - no dxcompiler.dll / dxil.dll in the package"
+  fi
   # Bundle the VC++ 2015-2022 runtime so chrome.exe launches on a clean Windows 10/11 box.
   if [ -d "$WORK/vcredist" ]; then
     ( cd "$WORK/vcredist" && zip -j "$DIST/$ASSET" \
