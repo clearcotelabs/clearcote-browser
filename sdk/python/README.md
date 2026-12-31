@@ -459,6 +459,22 @@ element to show). In `clearcote.async_api` it is awaited and `until` may be asyn
 headed run. Both default to off for a local launch (a cloud launch defaults `humanize` to on); everything
 stays standard Playwright when `humanize=False`.
 
+**A captcha solver of your own** (`solve_captcha`, optional). Clearcote ships no captcha solver and no model. If
+you installed a solver package yourself, this hands it a page when you call it. Nothing runs by itself.
+
+```python
+import os, clearcote
+os.environ["CLEARCOTE_CAPTCHA_SOLVER"] = "your_solver.module:ClassName"   # or pass solver=
+page = clearcote.launch().new_page()
+page.goto("https://your-test-site.example/form")
+solved = clearcote.solve_captcha(page)          # True when the solver says it solved it
+# async page: await clearcote.solve_captcha_async(page, timeout=120)  (name the solver's async class)
+```
+
+The class is created with no arguments and needs `solve(page)`; it reads its own key or model endpoint from its
+own settings. A solver that uses a hosted model sends pictures of the page to that service. Use it only where you
+are allowed to automate: your own sites and tests, or sites whose terms permit it. Python only for now.
+
 ### Challenge pages and unseen reads (`wait_for_challenge`, `isolated_evaluate`)
 
 `page.evaluate` runs in the page's own JavaScript world, so its DOM calls go through functions the page

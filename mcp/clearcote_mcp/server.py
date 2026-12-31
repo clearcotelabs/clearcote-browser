@@ -771,6 +771,40 @@ async def get_cdp_endpoint() -> dict:
                 "browser_use": f'cdp_url="{b.cdp_url}"'}}
 
 
+# ── captcha solver the user installed (off unless CLEARCOTE_CAPTCHA_SOLVER names one) ─────────────
+_CAPTCHA_TIMEOUT = float(os.environ.get("CLEARCOTE_CAPTCHA_TIMEOUT") or 120)
+_captcha_calls = 0
+
+
+def _captcha_limit() -> int:
+    return int(_env("CAPTCHA_MAX_CALLS") or 20)
+
+
+async def solve_captcha() -> dict:
+    """Ask the captcha solver the user installed and named in CLEARCOTE_CAPTCHA_SOLVER to solve the captcha on the
+    current page. Call it only when a captcha blocks a task the user asked for. Returns solved: true or false.
+    The solver may send pictures of the page to its own model service. It is refused on a site whose login the
+    user shared, unless they set CLEARCOTE_CAPTCHA_ON_SHARED_LOGINS=1."""
+    global _captcha_calls
+    try:
+        from clearcote import solve_captcha_async
+    except ImportError:
+        raise RuntimeError("solve_captcha needs a newer clearcote: pip install -U clearcote") from None
+    b = await _b()
+    if b.cloud:
+        raise ValueError("solve_captcha is not available in cloud mode")
+    host = urlsplit(b.current_url).hostname or ""
+    if _shared(host) and _env("CAPTCHA_ON_SHARED_LOGINS") != "1":
+        raise ValueError("the user shared their login for this site, and a solver may send pictures of the page to "
+                         "its model service. Ask the user to solve it in the browser window (show_browser), or to "
+                         "set CLEARCOTE_CAPTCHA_ON_SHARED_LOGINS=1")
+    if _captcha_calls >= _captcha_limit():
+        raise ValueError(f"solve_captcha was called {_captcha_calls} times in this session, the limit "
+                         "(CLEARCOTE_CAPTCHA_MAX_CALLS)")
+    _captcha_calls += 1
+    return await b.solve_captcha(solve_captcha_async, _CAPTCHA_TIMEOUT)
+
+
 def _async_cloud():
     """The SDK's asyncio cloud client (clearcote 0.34+); CLEARCOTE_API_KEY / CLEARCOTE_API_URL."""
     try:
@@ -817,6 +851,9 @@ async def run_task(task: str, url: str | None = None, schema_json: str | None = 
 # Registered only with an API key: without one the tool could do nothing but fail.
 if os.environ.get("CLEARCOTE_API_KEY"):
     mcp.tool(annotations=_WRITE)(_safe(run_task, timeout=_RUN_TIMEOUT + 60))
+
+if os.environ.get("CLEARCOTE_CAPTCHA_SOLVER"):
+    mcp.tool(annotations=_WRITE)(_safe(solve_captcha, timeout=_CAPTCHA_TIMEOUT + 30))
 
 
 def _stop_signals() -> list:
