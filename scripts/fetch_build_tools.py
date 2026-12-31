@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the prebuilt host tools a Chromium 158 build needs that the source tarball does not carry
+"""Fetch the prebuilt host tools a Chromium 159 build needs that the source tarball does not carry
 (a gclient checkout would download them; ungoogled's pruning removes a few more).
 
 Every version, object name and hash is read from the source tree itself (DEPS, go.mod, rc.sha1, ...),

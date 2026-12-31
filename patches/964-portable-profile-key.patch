@@ -34,7 +34,7 @@ profiles were already portable.
 
 --- a/chrome/browser/browser_process_impl.cc
 +++ b/chrome/browser/browser_process_impl.cc
-@@ -123,6 +123,8 @@
+@@ -127,6 +127,8 @@
  #include "components/network_session_configurator/common/network_switches.h"
  #include "components/network_time/network_time_tracker.h"
  #include "components/os_crypt/async/browser/os_crypt_async.h"
@@ -43,7 +43,7 @@ profiles were already portable.
  #include "components/permissions/permissions_client.h"
  #include "components/policy/core/common/policy_service.h"
  #include "components/prefs/json_pref_store.h"
-@@ -1645,6 +1647,24 @@
+@@ -1646,6 +1648,24 @@
    std::vector<std::pair<size_t, std::unique_ptr<os_crypt_async::KeyProvider>>>
        providers;
  

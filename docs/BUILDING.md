@@ -8,9 +8,9 @@ Clearcote is meant to be rebuilt by anyone with a capable Linux box. This guide 
 
 | Component | Pin |
 |---|---|
-| Chromium | `158.0.8127.107` (see [`UPSTREAM_REVISION`](../UPSTREAM_REVISION)) |
-| ungoogled-chromium | tag `158.0.8127.107-1` (commit `643d2e496b5d3ba60edac287e2fd9a04c8d08dbf`) |
-| ungoogled-chromium-windows | tag `158.0.8127.107-1.1` (commit `1beacf7de96951ea34d370a499b95a21ac31292e`) |
+| Chromium | `159.0.8154.112` (see [`UPSTREAM_REVISION`](../UPSTREAM_REVISION)) |
+| ungoogled-chromium | tag `159.0.8154.112-1` (commit `f14b2da7fafc8546ae2b303fcbb5df360ecb04a3`) |
+| ungoogled-chromium-windows | tag `159.0.8154.112-1.1` (commit `605b889833622c8886334b148c7719ddaef1b856`) |
 | Toolchain | Chromium in-tree clang/lld (clang-cl + lld-link for the Windows target) |
 | Build type | **official** (`is_official_build=true`: ThinLTO + PGO, DCHECKs compiled out) since Chromium 151 |
 | PGO profiles | Chromium's own for this revision: `chrome/build/win64.pgo.txt` / `linux.pgo.txt` name the file (the Linux one ships in the tarball; the Windows one is downloaded by stage 04) |
@@ -35,7 +35,7 @@ docker run --rm -v "$PWD/out:/clearcote-build/dist" clearcote-build linux     # 
 docker run --rm -v "$PWD/out:/clearcote-build/dist" clearcote-build windows   # -> chrome.exe zip
 
 # verify against the release (see docs/VERIFY.md):
-sha256sum -c out/clearcote-158.0.8127.107-linux-x64.tar.xz.sha256
+sha256sum -c out/clearcote-159.0.8154.112-linux-x64.tar.xz.sha256
 gpg --verify out/SHA256SUMS.txt.asc out/SHA256SUMS.txt   # against the release's SHA256SUMS.txt.asc
 ```
 
@@ -51,7 +51,7 @@ WORK=~/clearcote-build ./build.sh linux       # or: ./build.sh windows   (defaul
 
 | Stage | Script | What it does |
 |---|---|---|
-| 00 | `scripts/00-fetch-source.sh` | clone the pinned ungoogled tooling, retrieve + unpack Chromium 158, prune binaries |
+| 00 | `scripts/00-fetch-source.sh` | clone the pinned ungoogled tooling, retrieve + unpack Chromium 159, prune binaries |
 | 01 | `scripts/01-apply-patches.sh` | apply the patch series (ungoogled base + windows overlay + Clearcote set) — the **same tree for both targets**: since 150 one patched tree builds the Windows and the Linux binary |
 | 02 | `scripts/02-host-toolchain.sh` | fetch clang/rust/sysroot/node, then `gn`, `ninja` and the other host tools `DEPS` pins (`scripts/fetch_build_tools.py`; both targets) |
 | 03 | `scripts/03-windows-sdk.sh` | **Windows only** — xwin → assemble the `package_from_installed`-style Windows SDK/CRT sysroot |
@@ -60,7 +60,7 @@ WORK=~/clearcote-build ./build.sh linux       # or: ./build.sh windows   (defaul
 
 ## 1. Source
 
-`scripts/00-fetch-source.sh` checks out the pinned `ungoogled-chromium` and `ungoogled-chromium-windows` tags, then uses ungoogled's `downloads.py` to retrieve and unpack the exact Chromium 158 tarball (~1.5 GB download → ~10 GB unpacked) and prunes non-source binaries.
+`scripts/00-fetch-source.sh` checks out the pinned `ungoogled-chromium` and `ungoogled-chromium-windows` tags, then uses ungoogled's `downloads.py` to retrieve and unpack the exact Chromium 159 tarball (~1.5 GB download → ~10 GB unpacked) and prunes non-source binaries.
 
 ## 2. Patches
 

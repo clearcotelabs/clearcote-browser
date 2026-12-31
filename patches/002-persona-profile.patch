@@ -8,7 +8,7 @@
  #include "base/containers/fixed_flat_map.h"
  #include "base/containers/fixed_flat_set.h"
  #include "base/containers/to_vector.h"
-@@ -5089,6 +5090,33 @@
+@@ -5116,6 +5117,33 @@
  
    web_prefs->is_xslt_deprecation_banner_suppressed =
        prefs->GetBoolean(prefs::kXSLTDeprecationBannerSuppressed);

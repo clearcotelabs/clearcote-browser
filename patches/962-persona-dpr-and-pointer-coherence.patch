@@ -55,7 +55,7 @@ MouseEvent change costs nothing on the input path.
  
 --- a/third_party/blink/renderer/core/css/resolver/style_resolver_state.cc
 +++ b/third_party/blink/renderer/core/css/resolver/style_resolver_state.cc
-@@ -39,11 +39,26 @@
+@@ -40,11 +40,26 @@
  #include "third_party/blink/renderer/core/dom/pseudo_element.h"
  #include "third_party/blink/renderer/core/html/html_area_element.h"
  #include "third_party/blink/renderer/core/style/computed_style.h"
@@ -82,7 +82,7 @@ MouseEvent change costs nothing on the input path.
  bool MayReturnNullRenderingStyleForPseudoElement(
      PseudoId pseudo_id,
      const ComputedStyle* parent_style) {
-@@ -116,7 +131,7 @@
+@@ -117,7 +132,7 @@
        styled_element_(ComputeStyledElement(style_request, element)),
        element_style_resources_(
            GetStyledElement() ? *GetStyledElement() : GetElement(),
@@ -112,7 +112,7 @@ MouseEvent change costs nothing on the input path.
  
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -1890,6 +1890,25 @@
+@@ -1879,6 +1879,25 @@
                                            GetFrame()->LayoutZoomFactor());
  }
  
@@ -140,7 +140,7 @@ MouseEvent change costs nothing on the input path.
    if (!frame) {
 --- a/third_party/blink/renderer/core/frame/local_dom_window.h
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.h
-@@ -297,6 +297,13 @@
+@@ -296,6 +296,13 @@
    int innerHeight() const;
    int innerWidth() const;
    int screenX() const;

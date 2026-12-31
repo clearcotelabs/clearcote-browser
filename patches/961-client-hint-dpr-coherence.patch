@@ -103,7 +103,7 @@ configuration tested.
    double device_scale_factor = 1.0;
    if (display::Screen::Get()) {
      device_scale_factor =
-@@ -258,7 +267,12 @@
+@@ -257,7 +266,12 @@
    CHECK(headers, base::NotFatalUntil::M160);
    CHECK(context, base::NotFatalUntil::M160);
    double device_scale_factor = GetDeviceScaleFactor();
@@ -119,7 +119,7 @@ configuration tested.
                                             : WebClientHintsType::kDpr,
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -2090,24 +2090,15 @@
+@@ -2079,24 +2079,15 @@
      // override is always > 0, so 0 is an unambiguous "no override" sentinel
      // and the absent / empty / unparseable / <= 0 cases fall through exactly
      // as they did before.
@@ -160,7 +160,7 @@ configuration tested.
  namespace {
  BASE_FEATURE(kFastMemoryCacheWithDevTools, base::FEATURE_ENABLED_BY_DEFAULT);
  }
-@@ -1368,6 +1370,15 @@
+@@ -1322,6 +1324,15 @@
  }
  
  float FrameFetchContext::GetDevicePixelRatio() const {

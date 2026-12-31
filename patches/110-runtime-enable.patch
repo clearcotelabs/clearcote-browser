@@ -1,6 +1,6 @@
 --- a/v8/src/inspector/v8-runtime-agent-impl.cc
 +++ b/v8/src/inspector/v8-runtime-agent-impl.cc
-@@ -1085,6 +1085,9 @@
+@@ -1153,6 +1153,9 @@
    int contextGroupId = context->contextGroupId();
    int contextId = context->contextId();
    const String16 contextName = context->humanReadableName();
@@ -10,7 +10,7 @@
    if (!m_enabled) return;
  
    protocol::DictionaryValue* globalBindings =
-@@ -1242,7 +1245,7 @@
+@@ -1310,7 +1313,7 @@
  }
  
  void V8RuntimeAgentImpl::messageAdded(V8ConsoleMessage* message) {

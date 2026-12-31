@@ -1,6 +1,6 @@
 --- a/third_party/blink/common/BUILD.gn
 +++ b/third_party/blink/common/BUILD.gn
-@@ -308,6 +308,7 @@
+@@ -309,6 +309,7 @@
      "//base",
      "//build:android_buildflags",
      "//build:chromecast_buildflags",
@@ -10,7 +10,7 @@
      "//media/capture/mojom:video_capture_mojom_support",
 --- a/third_party/blink/common/DEPS
 +++ b/third_party/blink/common/DEPS
-@@ -59,6 +59,12 @@
+@@ -61,6 +61,12 @@
  ]
  
  specific_include_rules = {

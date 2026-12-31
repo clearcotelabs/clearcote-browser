@@ -14,7 +14,7 @@ the utility-process allowlist, next to socks5-credentials.
 
 --- a/content/browser/service_host/utility_process_host.cc
 +++ b/content/browser/service_host/utility_process_host.cc
-@@ -414,6 +414,11 @@
+@@ -416,6 +416,11 @@
        // (net/socket/socks5_client_socket.cc) and every authenticated proxy fails
        // with ERR_SOCKS_CONNECTION_FAILED.
        "socks5-credentials",
@@ -87,7 +87,7 @@ the utility-process allowlist, next to socks5-credentials.
  enum AuthTarget {
    AUTH_TARGET_PROXY = 0,
    AUTH_TARGET_SECURE_PROXY,
-@@ -505,6 +549,27 @@
+@@ -506,6 +550,27 @@
      return true;
    }
  
@@ -117,7 +117,7 @@ the utility-process allowlist, next to socks5-credentials.
    // infinite loop. We use default credentials after checking the auth cache so
 --- a/net/http/http_auth_controller.h
 +++ b/net/http/http_auth_controller.h
-@@ -265,6 +265,12 @@
+@@ -270,6 +270,12 @@
    // preventing an infinite auth restart loop.
    bool embedded_identity_used_ = false;
  

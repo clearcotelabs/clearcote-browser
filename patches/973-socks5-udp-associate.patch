@@ -37,7 +37,7 @@ datagram round-trip confirmed by the proxy own byte accounting (29/1 in, 19/1 fo
 the same shared handshake still loads a page. Builds clean for Linux and Windows.
 --- a/content/browser/service_host/utility_process_host.cc
 +++ b/content/browser/service_host/utility_process_host.cc
-@@ -414,6 +414,11 @@
+@@ -416,6 +416,11 @@
        // (net/socket/socks5_client_socket.cc) and every authenticated proxy fails
        // with ERR_SOCKS_CONNECTION_FAILED.
        "socks5-credentials",
@@ -60,7 +60,7 @@ the same shared handshake still loads a page. Builds clean for Linux and Windows
      "socket/socks_client_socket.cc",
      "socket/socks_client_socket.h",
      "socket/socks_connect_job.cc",
-@@ -4586,3 +4588,16 @@
+@@ -4594,3 +4596,16 @@
      ]
    }
  }

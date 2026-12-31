@@ -35,7 +35,7 @@ toolchain moves to SDK 10.0.28000.
      # `#if WINVER < 0x0600` without including windows.h before,
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
-@@ -3014,9 +3014,6 @@
+@@ -3007,9 +3007,6 @@
        "file_system_access/file_path_watcher/file_path_watcher_win.cc",
        "font_access/font_enumeration_data_source_win.cc",
        "font_access/font_enumeration_data_source_win.h",
@@ -74,7 +74,7 @@ toolchain moves to SDK 10.0.28000.
  }  // namespace
 --- a/content/test/BUILD.gn
 +++ b/content/test/BUILD.gn
-@@ -3610,7 +3610,6 @@
+@@ -3616,7 +3616,6 @@
        "../app/sandbox_helper_win_unittest.cc",
        "../browser/child_process_sandbox_support_win_unittest.cc",
        "../browser/device_posture/device_posture_registry_watcher_win_unittest.cc",

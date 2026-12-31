@@ -13,6 +13,7 @@ Tail patch: every file here is already touched by 002/050/071/142/170, so the hu
 expressed against the fully-applied stack.
 
 158: the version pool and the default versions move to real 158 stable builds.
+159: the version pool and the default versions move to real 159 stable builds.
 
 --- a/components/ungoogled/fingerprint_data.h
 +++ b/components/ungoogled/fingerprint_data.h
@@ -24,23 +25,23 @@ expressed against the fully-applied stack.
 -    "150.0.7871.115",
 -    "150.0.7871.100",
 -    "150.0.7871.46"
-+    "158.0.8127.108",
-+    "158.0.8127.107",
-+    "158.0.8127.89",
-+    "158.0.8127.37"
++    "159.0.8154.113",
++    "159.0.8154.112",
++    "159.0.8154.108",
++    "159.0.8154.59"
  };
  
  // Default versions for Client Hints (Sec-CH-UA)
 -constexpr const char* kChromeDefaultVersion = "150.0.7871.114";
 -constexpr const char* kEdgeDefaultVersion = "150.0.4078.65";
-+constexpr const char* kChromeDefaultVersion = "158.0.8127.108";
-+constexpr const char* kEdgeDefaultVersion = "158.0.4370.61";
++constexpr const char* kChromeDefaultVersion = "159.0.8154.113";
++constexpr const char* kEdgeDefaultVersion = "159.0.4402.78";
  constexpr const char* kOperaDefaultVersion = "126.0.5748.0";
  constexpr const char* kVivaldiDefaultVersion = "7.7.3851.66";
  
  // Default versions for User-Agent string suffix
 -constexpr const char* kEdgeUAVersion = "150.0.0.0";
-+constexpr const char* kEdgeUAVersion = "158.0.0.0";
++constexpr const char* kEdgeUAVersion = "159.0.0.0";
  constexpr const char* kOperaUAVersion = "126.0.0.0";
  constexpr const char* kVivaldiUAVersion = "7.7.3851.66";
  
@@ -51,18 +52,18 @@ expressed against the fully-applied stack.
  };
  
 -// Chrome version pool — clearcote 150 line (mirrors fingerprint_data.h).
-+// Chrome version pool — clearcote 158 line (mirrors fingerprint_data.h). Real 158 stable
-+// builds only: .108 is the last wide Windows build, .107 is what this engine actually is, and
++// Chrome version pool — clearcote 159 line (mirrors fingerprint_data.h). Real 159 stable
++// builds only: .113 is the current wide Windows build, .112 is what this engine actually is, and
 +// the two older patch levels cover machines that have not restarted yet.
  constexpr std::array<WeightedEntry<ChromeVer>, 4> kChromeVersions = {{
 -    {{150, "150.0.7871.114"}, 0.55},
 -    {{150, "150.0.7871.115"}, 0.20},
 -    {{150, "150.0.7871.100"}, 0.15},
 -    {{150, "150.0.7871.46"}, 0.10},
-+    {{158, "158.0.8127.108"}, 0.45},
-+    {{158, "158.0.8127.107"}, 0.30},
-+    {{158, "158.0.8127.89"}, 0.15},
-+    {{158, "158.0.8127.37"}, 0.10},
++    {{159, "159.0.8154.113"}, 0.45},
++    {{159, "159.0.8154.112"}, 0.30},
++    {{159, "159.0.8154.108"}, 0.15},
++    {{159, "159.0.8154.59"}, 0.10},
  }};
  
  // Windows desktop resolutions (StatCounter / Steam-survey weighted). avail_h is
@@ -74,8 +75,8 @@ expressed against the fully-applied stack.
    // ---- Identity ----
 -  unsigned chrome_major_version = 150;
 -  std::string chrome_full_version;  // e.g. "150.0.7871.114"
-+  unsigned chrome_major_version = 158;
-+  std::string chrome_full_version;  // e.g. "158.0.8127.107"
++  unsigned chrome_major_version = 159;
++  std::string chrome_full_version;  // e.g. "159.0.8154.112"
  
    // ---- Hardware (one tier: cores <-> RAM correlated) ----
    unsigned hardware_concurrency = 8;  // logical cores (navigator.hardwareConcurrency)
@@ -92,5 +93,5 @@ expressed against the fully-applied stack.
 +    // FakeShadowRoot() is kept in element.cc/h so the capability can be re-exposed behind a
 +    // command-line-gated binding, but NO name is published on Element.prototype.
  
-     [RaisesException] Element? closest(DOMString selectors);
-     [RaisesException] boolean matches(DOMString selectors);
+     [Affects=Nothing, RaisesException] Element? closest(DOMString selectors);
+     [Affects=Nothing, RaisesException] boolean matches(DOMString selectors);

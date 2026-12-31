@@ -1,6 +1,6 @@
 --- a/third_party/blink/renderer/core/dom/document.cc
 +++ b/third_party/blink/renderer/core/dom/document.cc
-@@ -1057,11 +1057,6 @@
+@@ -1062,11 +1062,6 @@
        data_(MakeGarbageCollected<DocumentData>(GetExecutionContext())) {
    TRACE_EVENT("blink", "Document::Document", perfetto::Flow::FromPointer(this));
    DCHECK(agent_);
@@ -12,7 +12,7 @@
    if (base::FeatureList::IsEnabled(features::kDelayAsyncScriptExecution) &&
        features::kDelayAsyncScriptExecutionDelayByDefaultParam.Get()) {
      script_runner_delayer_->Activate();
-@@ -1191,14 +1186,6 @@
+@@ -1196,14 +1191,6 @@
    return Position::BeforeNode(*shadow_host);
  }
  
@@ -29,7 +29,7 @@
      selector_query_cache_ = MakeGarbageCollected<SelectorQueryCache>();
 --- a/third_party/blink/renderer/core/dom/document.h
 +++ b/third_party/blink/renderer/core/dom/document.h
-@@ -600,10 +600,6 @@
+@@ -601,10 +601,6 @@
      has_xml_declaration_ = has_xml_declaration ? 1 : 0;
    }
  
@@ -40,7 +40,7 @@
    V8VisibilityState visibilityState() const;
    String visibilityStateAsString() const;
    bool IsPageVisible() const;
-@@ -2952,9 +2948,6 @@
+@@ -2966,9 +2962,6 @@
  
    base::ElapsedTimer start_time_;
  
@@ -52,7 +52,7 @@
    // - ScriptSchedulingType::kInOrder
 --- a/third_party/blink/renderer/core/dom/element.cc
 +++ b/third_party/blink/renderer/core/dom/element.cc
-@@ -3537,9 +3537,6 @@
+@@ -3572,9 +3572,6 @@
    }
    Vector<gfx::RectF> result;
    for (auto& quad : quads) {
@@ -62,7 +62,7 @@
      result.emplace_back(quad.BoundingBox());
    }
    return result;
-@@ -3569,9 +3566,6 @@
+@@ -3604,9 +3601,6 @@
    DCHECK(element_layout_object);
    GetDocument().AdjustRectForScrollAndAbsoluteZoom(result,
                                                     *element_layout_object);
@@ -72,7 +72,7 @@
    return result;
  }
  
-@@ -8203,6 +8197,11 @@
+@@ -8292,6 +8286,11 @@
    return root && root->GetMode() == ShadowRootMode::kOpen ? root : nullptr;
  }
  
@@ -86,7 +86,7 @@
    if (!root) {
 --- a/third_party/blink/renderer/core/dom/element.h
 +++ b/third_party/blink/renderer/core/dom/element.h
-@@ -1137,6 +1137,7 @@
+@@ -1139,6 +1139,7 @@
      return HasShadowRoot() ? GetShadowRootInternal() : nullptr;
    }
    ShadowRoot* OpenShadowRoot() const;
@@ -102,8 +102,8 @@
      [PerWorldBindings, ImplementedAs=OpenShadowRoot] readonly attribute ShadowRoot? shadowRoot;
 +    [PerWorldBindings, ImplementedAs=FakeShadowRoot] readonly attribute ShadowRoot? fakeShadowRoot;
  
-     [RaisesException] Element? closest(DOMString selectors);
-     [RaisesException] boolean matches(DOMString selectors);
+     [Affects=Nothing, RaisesException] Element? closest(DOMString selectors);
+     [Affects=Nothing, RaisesException] boolean matches(DOMString selectors);
 --- a/third_party/blink/renderer/core/dom/range.cc
 +++ b/third_party/blink/renderer/core/dom/range.cc
 @@ -1668,12 +1668,6 @@

@@ -2,7 +2,7 @@
 
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
-@@ -205,6 +205,7 @@
+@@ -204,6 +204,7 @@
      "//components/translate/content/renderer",
      "//components/translate/core/common",
      "//components/translate/core/language_detection",
@@ -12,7 +12,7 @@
      "//components/wallet/core/common:features",
 --- a/chrome/renderer/DEPS
 +++ b/chrome/renderer/DEPS
-@@ -91,6 +91,7 @@
+@@ -88,6 +88,7 @@
    "+components/trusted_vault/features.h",
    "+components/trusted_vault/trusted_vault_histograms.h",
    "+components/trusted_vault/trusted_vault_server_constants.h",
@@ -22,7 +22,7 @@
    "+components/wallet/content/renderer",
 --- a/chrome/renderer/chrome_content_renderer_client.cc
 +++ b/chrome/renderer/chrome_content_renderer_client.cc
-@@ -124,6 +124,7 @@
+@@ -119,6 +119,7 @@
  #include "components/subresource_filter/core/common/common_features.h"
  #include "components/surface_embed/common/features.h"
  #include "components/surface_embed/renderer/create_plugin.h"
@@ -30,7 +30,7 @@
  #include "components/variations/net/variations_http_headers.h"
  #include "components/variations/variations_switches.h"
  #include "components/version_info/version_info.h"
-@@ -1519,12 +1520,47 @@
+@@ -1540,12 +1541,47 @@
    // embedder only.
    blink::WebRuntimeFeatures::EnablePerformanceManagerInstrumentation(true);
  

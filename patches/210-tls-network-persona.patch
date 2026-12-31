@@ -2,7 +2,7 @@
 
 --- a/content/browser/service_host/utility_process_host.cc
 +++ b/content/browser/service_host/utility_process_host.cc
-@@ -21,6 +21,7 @@
+@@ -22,6 +22,7 @@
  #include "base/threading/thread.h"
  #include "build/build_config.h"
  #include "components/network_session_configurator/common/network_switches.h"
@@ -10,7 +10,7 @@
  #include "components/services/storage/public/mojom/storage_service.mojom.h"
  #include "components/vrp_flags/buildflags.h"
  #include "content/browser/browser_child_process_host_impl.h"
-@@ -403,6 +404,11 @@
+@@ -405,6 +406,11 @@
  
    // Browser command-line switches to propagate to the utility process.
    static const char* const kSwitchNames[] = {
@@ -33,7 +33,7 @@
      "ssl/openssl_private_key.cc",
      "ssl/openssl_private_key.h",
      "ssl/openssl_ssl_util.cc",
-@@ -1273,6 +1275,7 @@
+@@ -1277,6 +1279,7 @@
      ":cronet_buildflags",
      ":http_chunked_decoder_rust",
      ":net_deps",
@@ -96,7 +96,7 @@
    if (!key_shares.empty() &&
        !SSL_set1_client_key_shares(ssl_.get(), key_shares.data(),
                                    key_shares.size())) {
-@@ -813,7 +841,9 @@
+@@ -816,7 +844,9 @@
  
    SSL_set_alps_use_new_codepoint(
        ssl_.get(),
@@ -107,7 +107,7 @@
  
    if (!ssl_config_.alpn_protos.empty()) {
      std::vector<uint8_t> wire_protos =
-@@ -1818,6 +1848,7 @@
+@@ -1821,6 +1851,7 @@
  }
  
  int SSLClientSocketImpl::ConfigureEch() {
@@ -115,7 +115,7 @@
    EchMode ech_mode = context_->GetEchMode(host_and_port_.host());
  
    switch (ech_mode) {
-@@ -1832,7 +1863,10 @@
+@@ -1835,7 +1866,10 @@
        [[fallthrough]];
      case EchMode::kOpportunistic:
        // TODO(crbug.com/41482204): Enable this unconditionally.

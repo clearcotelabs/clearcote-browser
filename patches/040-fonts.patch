@@ -1,3 +1,5 @@
+159: the creation type kCreateFontByFamily is now FontFaceCreationType::kFamily; same check.
+
 --- a/third_party/blink/renderer/platform/fonts/font_cache.cc
 +++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
 @@ -35,15 +35,20 @@
@@ -495,7 +497,7 @@
 +  // host path below, exactly as before.
 +  if ((command_line->HasSwitch(switches::kFingerprint) ||
 +       command_line->HasSwitch(switches::kFingerprintProfile)) &&
-+      creation_params.CreationType() == kCreateFontByFamily &&
++      creation_params.CreationType() == FontFaceCreationType::kFamily &&
 +      alternate_font_name != AlternateFontName::kLastResort) {
 +
 +    const std::string requested_family = creation_params.Family().Utf8();

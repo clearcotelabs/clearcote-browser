@@ -463,8 +463,8 @@ There is one open build and one licensed build. The licensed build is offered th
 
 | Chromium | Licensed build (free key, Personal, Pro) | Open build |
 |---|---|---|
-| **159** (`159.0.8154.113`) | **Available now** (Windows, Linux; macOS on `159.0.8154.59`) | Not open yet |
-| **158** (`158.0.8127.36`; open `158.0.8127.107`) | Available (Windows, Linux, macOS) | **Available now** ([`v0.1.0-pre.27`](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27), Windows + Linux x64). The SDK installs this one without a key |
+| **159** (`159.0.8154.113`) | **Available now** (Windows, Linux; macOS on `159.0.8154.59`) | **Available now** (`159.0.8154.112`, [`v0.1.0-pre.28`](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.28), Windows + Linux x64) |
+| **158** (`158.0.8127.36`; open `158.0.8127.107`) | Available (Windows, Linux, macOS) | Available ([`v0.1.0-pre.27`](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27), Windows + Linux x64). The SDK installs this one without a key |
 | **157** (`157.0.8103.78`) | Available (Windows, Linux) | Not open yet |
 | **156** (`156.0.8078.47`) | Available (Windows, Linux) | Not open yet |
 | **155** (`155.0.8059.39`) | Available (Windows, Linux, macOS) | Not open yet |
@@ -477,14 +477,14 @@ There is one open build and one licensed build. The licensed build is offered th
 
 The free key always runs the newest licensed build; Personal and Pro can also pin an older one. A major
 becomes an open build soon after its licensed build. From 158 on, every new major gets an open build with the
-same public patch set, and only the newest open build is kept up to date: 149, 150 and 151 stay available
+same public patch set, and only the newest open build is kept up to date: 149, 150, 151 and 158 stay available
 for download and get no more updates. The open build went from 151 straight to 158. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
 The list the SDK reads is at [clearcotelabs.com/api/v1/versions](https://www.clearcotelabs.com/api/v1/versions).
 
-The open 158 build carries the same public patch set as the open 151 build, moved to Chromium 158. SDK
-0.81.0 and later download it when there is no licence key; older SDKs keep installing 151. You can also get it from
-[Releases](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.27) and
-[point Playwright at it](#using-a-plain-binary-instead-of-the-sdk). Like 151 it is an official, optimized Chromium build with
+The open 159 build carries the same public patch set as the open 158 build, moved to Chromium 159. Get it from
+[Releases](https://github.com/clearcotelabs/clearcote-browser/releases/tag/v0.1.0-pre.28) and
+[point Playwright at it](#using-a-plain-binary-instead-of-the-sdk). Without a licence key, SDK 0.81.0 and later
+download the open 158 build; older SDKs keep installing 151. Like 158 it is an official, optimized Chromium build with
 authenticated SOCKS5, SOCKS5 UDP relaying, and GPU, WebGL, WebGPU, window and screen coherence.
 
 ---

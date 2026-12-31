@@ -55,7 +55,7 @@ expressed against the fully-applied stack rather than folded into those patches.
  
 --- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
-@@ -5052,7 +5052,16 @@
+@@ -5061,7 +5061,16 @@
                        ClampPersonaLimit(ContextGL(), GL_MAX_DRAW_BUFFERS,
                                          ungoogled::CurrentPersona().webgl_max_draw_buffers));
      case GL_MAX_ELEMENT_INDEX:
@@ -75,7 +75,7 @@ expressed against the fully-applied stack rather than folded into those patches.
      case GL_MAX_ELEMENTS_VERTICES:
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-@@ -4187,6 +4187,42 @@
+@@ -4252,6 +4252,42 @@
    return true;
  }
  
@@ -118,7 +118,7 @@ expressed against the fully-applied stack rather than folded into those patches.
  WebGLExtension* WebGLRenderingContextBase::EnableExtensionIfSupported(
      const String& name,
      ExecutionContext* execution_context) {
-@@ -4226,6 +4262,15 @@
+@@ -4291,6 +4327,15 @@
      UseCounter::Count(context, WebFeature::kWebGLDebugRendererInfo);
    }
  
@@ -134,7 +134,7 @@ expressed against the fully-applied stack rather than folded into those patches.
    WebGLExtension* extension = EnableExtensionIfSupported(name, context);
    return ScriptObject(
        script_state->GetIsolate(),
-@@ -5075,16 +5120,19 @@
+@@ -5135,16 +5180,19 @@
    // extensions that getExtension() then returns null for (trivially detectable).
    // An empty list for this version falls through to the real set rather than
    // borrowing the other version's.

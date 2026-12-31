@@ -71,7 +71,7 @@ shipped r19 binary but carried by no patch.
  GLint ClampPersonaLimit(gpu::gles2::GLES2Interface* gl,
                          GLenum pname,
                          int persona_value) {
-@@ -4669,10 +4690,20 @@
+@@ -4729,10 +4750,20 @@
        return GetUnsignedIntParameter(script_state, pname);
      case GL_STENCIL_BACK_REF:
        return GetIntParameter(script_state, pname);
@@ -94,7 +94,7 @@ shipped r19 binary but carried by no patch.
      case GL_STENCIL_BITS:
        if (!framebuffer_binding_ && !CreationAttributes().stencil)
          return WebGLAny(script_state, kIntZero);
-@@ -4692,10 +4723,20 @@
+@@ -4752,10 +4783,20 @@
        return GetIntParameter(script_state, pname);
      case GL_STENCIL_TEST:
        return WebGLAny(script_state, stencil_enabled_);
@@ -117,7 +117,7 @@ shipped r19 binary but carried by no patch.
      case GL_SUBPIXEL_BITS:
        return WebGLAny(script_state,
                        static_cast<GLint>(ungoogled::CurrentPersona().webgl_subpixel_bits));
-@@ -6221,6 +6262,7 @@
+@@ -6272,6 +6313,7 @@
  void WebGLRenderingContextBase::stencilFunc(GLenum func,
                                              GLint ref,
                                              GLuint mask) {
@@ -125,7 +125,7 @@ shipped r19 binary but carried by no patch.
    if (isContextLost())
      return;
    if (!ValidateStencilOrDepthFunc("stencilFunc", func))
-@@ -6236,6 +6278,7 @@
+@@ -6287,6 +6329,7 @@
                                                      GLenum func,
                                                      GLint ref,
                                                      GLuint mask) {
@@ -133,7 +133,7 @@ shipped r19 binary but carried by no patch.
    if (isContextLost())
      return;
    if (!ValidateStencilOrDepthFunc("stencilFuncSeparate", func))
-@@ -6263,6 +6306,7 @@
+@@ -6314,6 +6357,7 @@
  }
  
  void WebGLRenderingContextBase::stencilMask(GLuint mask) {
@@ -141,7 +141,7 @@ shipped r19 binary but carried by no patch.
    if (isContextLost())
      return;
    stencil_mask_ = mask;
-@@ -6271,6 +6315,7 @@
+@@ -6322,6 +6366,7 @@
  }
  
  void WebGLRenderingContextBase::stencilMaskSeparate(GLenum face, GLuint mask) {
@@ -151,7 +151,7 @@ shipped r19 binary but carried by no patch.
    switch (face) {
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h
-@@ -342,6 +342,11 @@
+@@ -343,6 +343,11 @@
    void hint(GLenum target, GLenum mode);
    bool isBuffer(WebGLBuffer*);
    bool isContextLost() const override;
@@ -163,7 +163,7 @@ shipped r19 binary but carried by no patch.
    bool isEnabled(GLenum cap);
    bool isFramebuffer(WebGLFramebuffer*);
    bool isProgram(WebGLProgram*);
-@@ -942,6 +947,7 @@
+@@ -951,6 +956,7 @@
    GLint pack_alignment_ = 4;
    GLint unpack_alignment_ = 4;
    bool unpack_flip_y_ = false;

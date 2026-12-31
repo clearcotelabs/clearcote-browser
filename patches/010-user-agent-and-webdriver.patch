@@ -103,7 +103,7 @@
  }  // namespace
 --- a/content/browser/client_hints/client_hints.cc
 +++ b/content/browser/client_hints/client_hints.cc
-@@ -713,6 +713,8 @@
+@@ -712,6 +712,8 @@
      if (!ua_metadata.has_value())
        ua_metadata = delegate->GetUserAgentMetadata();
  
@@ -635,7 +635,7 @@
  #include "build/build_config.h"
  #include "mojo/public/cpp/bindings/associated_remote.h"
  #include "net/http/structured_headers.h"
-@@ -734,6 +735,8 @@
+@@ -730,6 +731,8 @@
  
    // Only send User Agent hints if the info is available
    if (ua) {

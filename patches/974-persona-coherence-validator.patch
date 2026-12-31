@@ -9,7 +9,7 @@
  #include "content/public/app/initialize_mojo_core.h"
  #include "content/public/common/content_client.h"
  #include "content/public/common/content_constants.h"
-@@ -1232,6 +1234,17 @@
+@@ -1248,6 +1250,17 @@
  #if !defined(BUILDING_CHROME_RENDERER)
    const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
  
@@ -862,7 +862,7 @@
 +  // means the switch was absent: DerivePersona() then leaves the Windows-shaped
 +  // defaults in place regardless of host, so kUnset validates as Windows.
 +  PersonaPlatform platform = PersonaPlatform::kUnset;
-+  // Engine major (158 for this tree). 0 skips the engine-version check.
++  // Engine major (159 for this tree). 0 skips the engine-version check.
 +  unsigned engine_major = 0;
 +};
 +

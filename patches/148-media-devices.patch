@@ -1,6 +1,8 @@
+159: DevicesEnumerated() also tracks the video enumeration mode; same change around it.
+
 --- a/content/browser/renderer_host/media/media_devices_manager.cc
 +++ b/content/browser/renderer_host/media/media_devices_manager.cc
-@@ -37,6 +37,7 @@
+@@ -40,6 +40,7 @@
  #include "content/public/browser/browser_task_traits.h"
  #include "content/public/browser/browser_thread.h"
  #include "content/public/common/content_features.h"
@@ -8,10 +10,10 @@
  #include "media/audio/audio_device_description.h"
  #include "media/audio/audio_system.h"
  #include "media/base/device_enumeration_outcome.h"
-@@ -1525,10 +1526,34 @@
-     const blink::WebMediaDeviceInfoArray& snapshot) {
-   CHECK_CURRENTLY_ON(BrowserThread::IO, base::NotFatalUntil::M155);
-   CHECK(blink::IsValidMediaDeviceType(type), base::NotFatalUntil::M155);
+@@ -1615,14 +1616,38 @@
+   if (type == MediaDeviceType::kMediaVideoInput) {
+     CHECK(ongoing_update_video_enumeration_mode_.has_value());
+   }
 -  UpdateSnapshot(type, snapshot);
 +
 +  // clearcote: substitute a deterministic persona device roster for the real
@@ -38,7 +40,11 @@
 +                                                  : snapshot;
 +
 +  UpdateSnapshot(type, effective);
-   cache_infos_[static_cast<size_t>(type)].UpdateCompleted();
+   cache_info.UpdateCompleted();
+   if (type == MediaDeviceType::kMediaVideoInput) {
+     cached_video_enumeration_mode_ = ongoing_update_video_enumeration_mode_;
+     ongoing_update_video_enumeration_mode_ = std::nullopt;
+   }
    cache_is_populated_[static_cast<size_t>(type)] = true;
 -  SendLogMessage(GetDevicesEnumeratedLogString(request_id, type, snapshot));
 +  SendLogMessage(GetDevicesEnumeratedLogString(request_id, type, effective));

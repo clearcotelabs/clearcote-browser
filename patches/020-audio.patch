@@ -1,6 +1,6 @@
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-@@ -38,6 +38,7 @@
+@@ -39,6 +39,7 @@
  #include "third_party/blink/renderer/core/html/media/html_media_element.h"
  #include "third_party/blink/renderer/core/inspector/console_message.h"
  #include "third_party/blink/renderer/core/page/page.h"
@@ -8,7 +8,7 @@
  #include "third_party/blink/renderer/core/probe/core_probes.h"
  #include "third_party/blink/renderer/core/timing/dom_window_performance.h"
  #include "third_party/blink/renderer/core/timing/window_performance.h"
-@@ -457,7 +458,11 @@
+@@ -461,7 +462,11 @@
        WebAudioLatencyHint::AudioContextLatencyCategory::kLastValue);
  
    // This value can be `nullopt` when there's no user-provided options.
@@ -21,7 +21,7 @@
    if (context_options->hasSampleRate()) {
      sample_rate = context_options->sampleRate();
    }
-@@ -1334,17 +1339,23 @@
+@@ -1415,17 +1420,23 @@
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
    DCHECK(destinationNode());
  

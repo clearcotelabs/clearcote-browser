@@ -73,7 +73,6 @@ crash the renderer.
 | `962-persona-dpr-and-pointer-coherence` | The persona DPR also reaches the `resolution` media query, `srcset` and CSS `image-set()` selection, and pointer-event screen coordinates use the persona screen origin. |
 | `963-socks5-auth` | Authenticated SOCKS5 (RFC 1929): `--socks5-credentials=user:pass`, forwarded to the network service where the handshake runs. Without credentials the handshake is unchanged. Completed by `984`. |
 | `964-portable-profile-key` | Portable cookie encryption key: `--portable-profile` (key stored in the profile) or `--profile-encryption-key=<secret>` (derived), so a copied profile keeps its cookies. Opt-in; without either switch behaviour is stock. |
-| `965-ucrt-tanh-windows-persona` | `Math.tanh` returns the bit-exact Windows result for a Windows persona on any host (it is the one `Math` function that reads the host libm). |
 | `966-angle-hlsl-dialect-optin` | Opt-in (`CLEARCOTE_SHADER_DIALECT=hlsl` in the environment): `WEBGL_debug_shaders` reports HLSL for a Windows persona on a non-D3D host, matching its D3D11 renderer string. Rendering is unchanged. Needs `angle_enable_hlsl=true` on Linux. |
 | `967-webgpu-clamp-persona-limits` | WebGPU persona limits are clamped down to what the real adapter supports, so no advertised limit fails when used. |
 | `968-webgl-precision-d3d11` | `getShaderPrecisionFormat()` reports the D3D11 precision profile for a Windows persona on a non-D3D host. |

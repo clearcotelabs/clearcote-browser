@@ -60,7 +60,7 @@ a follow-up, not a capture.
  #include "base/check.h"
 --- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 +++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-@@ -1476,7 +1476,7 @@
+@@ -1520,7 +1520,7 @@
      // creating the ImageDataBuffer when the fingerprint switch is enabled.
      const base::CommandLine* command_line =
          base::CommandLine::ForCurrentProcess();
@@ -71,7 +71,7 @@ a follow-up, not a capture.
          // everything else stays on the process-wide gate.
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-@@ -1043,7 +1043,7 @@
+@@ -1625,7 +1625,7 @@
      }
  
      const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -80,7 +80,7 @@ a follow-up, not a capture.
          ungoogled::CanvasNoiseEnabled()) {
        // Per-site farbling: derive the seed from this context's eTLD+1.
        const SecurityOrigin* origin =
-@@ -1788,7 +1788,7 @@
+@@ -2405,7 +2405,7 @@
  
    // Scale text metrics if enabled
    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -131,7 +131,7 @@ a follow-up, not a capture.
      if (command_line->HasSwitch(switches::kFingerprintPlatform)) {
 --- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
 +++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
-@@ -150,7 +150,7 @@
+@@ -155,7 +155,7 @@
                                    Vector<unsigned char>* encoded_image,
                                    uint64_t effective_seed) const {
    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();

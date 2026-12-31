@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 00 — fetch the pinned ungoogled-chromium tooling + Chromium source, then prune binaries.
-# Run on a capable Linux host. Produces a pruned, vanilla Chromium 158 source tree.
+# Run on a capable Linux host. Produces a pruned, vanilla Chromium 159 source tree.
 #
 #   WORK   working dir (default: ~/clearcote-build)
 set -euo pipefail
 WORK="${WORK:-$HOME/clearcote-build}"
-UG_TAG="158.0.8127.107-1"        # ungoogled-chromium tag -> pins Chromium 158.0.8127.107 (commit 643d2e496b5d3ba60edac287e2fd9a04c8d08dbf)
-UGW_TAG="158.0.8127.107-1.1"     # ungoogled-chromium-windows overlay tag (commit 1beacf7de96951ea34d370a499b95a21ac31292e)
+UG_TAG="159.0.8154.112-1"        # ungoogled-chromium tag -> pins Chromium 159.0.8154.112 (commit f14b2da7fafc8546ae2b303fcbb5df360ecb04a3)
+UGW_TAG="159.0.8154.112-1.1"     # ungoogled-chromium-windows overlay tag (commit 605b889833622c8886334b148c7719ddaef1b856)
 mkdir -p "$WORK"; cd "$WORK"
 
 # pinned tooling (the exact tags this release was built from)
@@ -41,5 +41,5 @@ fetch_dep "$CGIT/external/github.com/microsoft/webauthn.git"        ef82c157125a
 fetch_dep "$CGIT/external/github.com/microsoft/DirectX-Headers.git" 07b94cba474be6cdfd934febdbd0b21ca0524187 third_party/microsoft_dxheaders/src
 fetch_dep "$CGIT/external/github.com/microsoft/multimedia-redirection.git" 8b1d8893d126547309f1bab8d8232418aa7c7109 third_party/microsoft_multimedia_redirection/src
 
-echo "OK: pruned Chromium 158 source + win sub-DEPS at $WORK/build/src"
+echo "OK: pruned Chromium 159 source + win sub-DEPS at $WORK/build/src"
 echo "next -> scripts/01-apply-patches.sh   (patch series: ungoogled base + windows overlay + clearcote fingerprint; see patches/ and docs/BUILDING.md)"

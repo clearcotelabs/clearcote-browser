@@ -225,7 +225,7 @@ band for the heap. Both switches are forwarded to renderers.
 +  unsigned hw_tier = 0;
  
    // ---- Identity ----
-   unsigned chrome_major_version = 158;
+   unsigned chrome_major_version = 159;
 @@ -278,6 +285,26 @@
  // --fingerprint: they need a seed, not a persona.
  COMPONENT_EXPORT(UNGOOGLED) bool PersonaActive();
@@ -354,7 +354,7 @@ band for the heap. Both switches are forwarded to renderers.
 +++ b/components/ungoogled/persona_validator.h
 @@ -52,6 +52,9 @@
    PersonaPlatform platform = PersonaPlatform::kUnset;
-   // Engine major (158 for this tree). 0 skips the engine-version check.
+   // Engine major (159 for this tree). 0 skips the engine-version check.
    unsigned engine_major = 0;
 +  // Whether this launch declared a real GPU backend or a canvas bridge (schema-2 personas may
 +  // only claim a discrete GPU when it did).
@@ -392,7 +392,7 @@ band for the heap. Both switches are forwarded to renderers.
  #endif  // THIRD_PARTY_UNGOOGLED_FINGERPRINTING_SWITCHES_H_
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -4009,6 +4009,8 @@
+@@ -4046,6 +4046,8 @@
        switches::kCanvasBridgeAllow,
        switches::kCanvasBridgeDeny,
        switches::kCanvasBridgeFallback,

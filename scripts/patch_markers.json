@@ -448,13 +448,13 @@
       }
     },
     "960-r13-fixes.patch": {
-      "surface": "Removes the fakeShadowRoot attribute from Element.prototype (the C++ accessor stays) and moves the persona's Chrome version pool, default full version and Edge UA version to the 158 line.",
+      "surface": "Removes the fakeShadowRoot attribute from Element.prototype (the C++ accessor stays) and moves the persona's Chrome version pool, default full version and Edge UA version to the 159 line.",
       "windows_only": false,
       "markers": [],
       "runtime": {
         "surface": "Element.prototype / navigator.userAgentData",
         "probe": "With --fingerprint=seed: ['fakeShadowRoot' in Element.prototype, navigator.userAgentData.brands.find(b => b.brand === 'Google Chrome')?.version]",
-        "expect": "[false, '158'] (was true / '150' on the 150 build)."
+        "expect": "[false, '159'] (was true / '150' on the 150 build)."
       }
     },
     "961-client-hint-dpr-coherence.patch": {
@@ -500,16 +500,6 @@
         "surface": "cookies in a copied profile",
         "probe": "Launch with --portable-profile, set a cookie, copy the user data dir to another machine (or delete the platform-wrapped key), relaunch with --portable-profile.",
         "expect": "The cookie is still present (without the switch, on Windows, it is lost)."
-      }
-    },
-    "965-ucrt-tanh-windows-persona.patch": {
-      "surface": "Math.tanh returns the bit-exact Windows UCRT result when the persona platform is Windows, regardless of the host libm.",
-      "windows_only": false,
-      "markers": [],
-      "runtime": {
-        "surface": "Math.tanh",
-        "probe": "Windows persona on a Linux host: new Float64Array([Math.tanh(0.7)]) read back as a hex uint64.",
-        "expect": "3fe356fb17af2e91 (the Windows value; glibc gives ...92)."
       }
     },
     "966-angle-hlsl-dialect-optin.patch": {

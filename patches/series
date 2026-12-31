@@ -40,7 +40,6 @@
 962-persona-dpr-and-pointer-coherence.patch
 963-socks5-auth.patch
 964-portable-profile-key.patch
-965-ucrt-tanh-windows-persona.patch
 966-angle-hlsl-dialect-optin.patch
 967-webgpu-clamp-persona-limits.patch
 968-webgl-precision-d3d11.patch

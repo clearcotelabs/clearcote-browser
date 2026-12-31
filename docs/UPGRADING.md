@@ -1,5 +1,10 @@
 # Upgrading clearcote: Chromium 149 → 150 — Canonical Plan
 
+> **Status (159):** the open build moves from 158 to Chromium 159 (`159.0.8154.112`, `v0.1.0-pre.28`) with the
+> same public patch set. `965` (`Math.tanh`) is retired: V8 159 computes `tanh` with its own code, so the
+> result no longer depends on the host and the patch would have made it wrong. `060` follows the new
+> `measureText()` and canvas-encoding code, and `040` and `977` use the renamed font creation type.
+
 > **Status (158):** the open build moves from 151 straight to Chromium 158 (`158.0.8127.107`,
 > `v0.1.0-pre.27`) with the same 62 patches; 47 are unchanged and 15 are adapted to renamed or moved
 > Chromium code. `901` is new and build-only. Lessons: gn 158 needs ninja 1.11+, and the source tarball

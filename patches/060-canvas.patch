@@ -1,4 +1,5 @@
 158: partition_alloc::MaxDirectMapped() is now MaxAllocationSize() (same value).
+159: measureText() now wraps shapeText(), and EncodeImage() / ImageEncoder::Encode() take HDR metadata; same change.
 
 --- a/third_party/blink/renderer/core/html/canvas/canvas_rendering_context.h
 +++ b/third_party/blink/renderer/core/html/canvas/canvas_rendering_context.h
@@ -28,7 +29,7 @@
  #include "base/feature_list.h"
  #include "base/functional/callback_helpers.h"
  #include "base/location.h"
-@@ -43,8 +45,14 @@
+@@ -44,8 +46,14 @@
  #include "base/numerics/safe_conversions.h"
  #include "base/trace_event/trace_event.h"
  #include "base/trace_event/typed_macros.h"
@@ -43,7 +44,7 @@
  #include "cc/trees/layer_tree_host.h"
  #include "services/metrics/public/cpp/ukm_recorder.h"
  #include "services/metrics/public/cpp/ukm_source_id.h"
-@@ -71,6 +79,7 @@
+@@ -72,6 +80,7 @@
  #include "third_party/blink/renderer/core/event_type_names.h"
  #include "third_party/blink/renderer/core/fileapi/file.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
@@ -51,7 +52,7 @@
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/local_frame_client.h"
  #include "third_party/blink/renderer/core/frame/local_frame_view.h"
-@@ -1437,7 +1446,88 @@
+@@ -1481,7 +1490,88 @@
        ImageEncoderUtils::ToEncodingMimeType(mime_type);
  
    scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
@@ -142,10 +143,10 @@
      if (!data_buffer)
 --- a/third_party/blink/renderer/core/html/canvas/text_metrics.h
 +++ b/third_party/blink/renderer/core/html/canvas/text_metrics.h
-@@ -112,6 +112,21 @@
+@@ -104,6 +104,21 @@
+   void Trace(Visitor*) const override;
  
    void Shuffle(const double factor);
- 
 +  // canvas-bridge: replace the computed metrics with a remote host's values.
 +  void OverrideFromBridge(double w, double abbl, double abbr, double fbba,
 +                          double fbbd, double abba, double abbd, double emha,
@@ -161,9 +162,9 @@
 +    em_height_descent_ = emhd;
 +  }
 +
+ 
   private:
-   void Update(const Font*,
-               const TextDirection& direction,
+   void InitFromShapedText();
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 @@ -18,6 +18,7 @@
@@ -171,10 +172,10 @@
  #include "base/check.h"
  #include "base/check_op.h"
 +#include "base/command_line.h"
+ #include "base/feature_list.h"
  #include "base/location.h"
- #include "base/memory/scoped_refptr.h"
- #include "base/memory/weak_ptr.h"
-@@ -34,6 +35,11 @@
+ #include "base/memory/safety_checks.h"
+@@ -39,6 +40,11 @@
  #include "cc/paint/paint_canvas.h"
  #include "cc/paint/paint_flags.h"
  #include "cc/paint/paint_image.h"
@@ -186,7 +187,7 @@
  #include "cc/paint/paint_image_builder.h"
  #include "cc/paint/paint_op_buffer.h"
  #include "cc/paint/record_paint_canvas.h"
-@@ -137,6 +143,7 @@
+@@ -154,6 +160,7 @@
  
  #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
@@ -194,7 +195,7 @@
  
  namespace blink {
  
-@@ -778,6 +785,85 @@
+@@ -1360,6 +1367,85 @@
  }
  perfetto::EventContext GetEventContext();
  
@@ -280,7 +281,7 @@
  ImageData* BaseRenderingContext2D::getImageDataInternal(
      int sx,
      int sy,
-@@ -918,6 +1004,23 @@
+@@ -1500,6 +1586,23 @@
    if (!image_data)
      return nullptr;
  
@@ -304,7 +305,7 @@
    // Read pixels into |image_data|.
    if (snapshot) {
      gfx::Rect snapshot_rect{snapshot->Size()};
-@@ -938,8 +1041,17 @@
+@@ -1520,8 +1623,17 @@
            snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
        DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
      }
@@ -324,7 +325,7 @@
      }
    }
  
-@@ -1091,6 +1203,9 @@
+@@ -1673,6 +1785,9 @@
  }
  
  void BaseRenderingContext2D::setTextAlign(const V8CanvasTextAlign align) {
@@ -334,7 +335,7 @@
    GetState().SetTextAlign(align.AsEnum());
  }
  
-@@ -1100,6 +1215,9 @@
+@@ -1682,6 +1797,9 @@
  
  void BaseRenderingContext2D::setTextBaseline(
      const V8CanvasTextBaseline baseline) {
@@ -344,7 +345,7 @@
    GetState().SetTextBaseline(baseline.AsEnum());
  }
  
-@@ -1267,6 +1385,10 @@
+@@ -1850,6 +1968,10 @@
      return;
    }
  
@@ -355,7 +356,7 @@
    if (new_font == GetState().UnparsedFont() &&
        CurrentFontResolvedAndUpToDate()) {
      return;
-@@ -1329,6 +1451,9 @@
+@@ -1912,6 +2034,9 @@
  }
  
  void BaseRenderingContext2D::fillText(const String& text, double x, double y) {
@@ -365,7 +366,7 @@
    CanvasRenderingContext2DState& state = GetState();
    DrawTextInternal(text, x, y, CanvasRenderingContext2DState::kFillPaintType,
                     state.GetTextAlign(), state.GetTextBaseline(), 0,
-@@ -1385,6 +1510,7 @@
+@@ -1968,6 +2093,7 @@
  void BaseRenderingContext2D::strokeText(const String& text,
                                          double x,
                                          double y) {
@@ -373,7 +374,7 @@
    CanvasRenderingContext2DState& state = GetState();
    DrawTextInternal(text, x, y, CanvasRenderingContext2DState::kStrokePaintType,
                     state.GetTextAlign(), state.GetTextBaseline(), 0,
-@@ -1395,6 +1521,7 @@
+@@ -1978,6 +2104,7 @@
                                          double x,
                                          double y,
                                          double max_width) {
@@ -381,9 +382,9 @@
    CanvasRenderingContext2DState& state = GetState();
    DrawTextInternal(text, x, y, CanvasRenderingContext2DState::kStrokePaintType,
                     state.GetTextAlign(), state.GetTextBaseline(), 0,
-@@ -1645,15 +1772,44 @@
-       font, direction, state.GetTextBaseline(), state.GetTextAlign(), text,
-       host->GetPlainTextPainter());
+@@ -2262,15 +2389,47 @@
+ TextMetrics* BaseRenderingContext2D::measureText(const String& text) {
+   TextMetrics* text_metrics = MakeGarbageCollected<TextMetrics>(*shapeText(text));
  
 +  // canvas-bridge: override the metrics with the remote render host's values.
 +  if (auto* cb = blink::canvas_bridge::CanvasBridgeClient::Get();
@@ -420,20 +421,23 @@
        if (auto* window = DynamicTo<LocalDOMWindow>(GetTopExecutionContext())) {
 -        if (window->GetFrame() && window->GetFrame()->GetDocument())
 -          text_metrics->Shuffle(window->GetFrame()->GetDocument()->GetNoiseFactorX());
-+        if (window->GetFrame() && window->GetFrame()->GetDocument() && text.length() > 0) {
++        if (window->GetFrame() && window->GetFrame()->GetDocument() &&
++            text.length() > 0 && text_metrics->GetFont()) {
 +          text_metrics->Shuffle(1.0 + noise_x);
 +        }
        }
--    } else if (canvas) {
+-    } else if (HTMLCanvasElement* canvas = HostAsHTMLCanvasElement()) {
 -      text_metrics->Shuffle(canvas->GetDocument().GetNoiseFactorX());
-+    } else if (canvas && text.length() > 0) {
++    } else if (HostAsHTMLCanvasElement() && text.length() > 0 &&
++               text_metrics->GetFont()) {
++      // A canvas in a frame-less document has no font, so its metrics are empty.
 +      text_metrics->Shuffle(1.0 + noise_x);
      }
    }
    return text_metrics;
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h
-@@ -430,6 +430,16 @@
+@@ -500,6 +500,16 @@
    size_t max_recorded_op_bytes_ = 0;
    size_t max_pinned_image_bytes_ = 0;
    int num_readbacks_performed_ = 0;
@@ -468,7 +472,7 @@
    if (isContextLost()) [[unlikely]] {
      return;
    }
-@@ -943,6 +945,8 @@
+@@ -944,6 +946,8 @@
    // from the string is expensive) so we keep a map of string to color.
    if (value->IsString()) {
      v8::Local<v8::String> v8_string = value.As<v8::String>();
@@ -477,7 +481,7 @@
      if (state.IsUnparsedStrokeColor(v8_string)) {
        return;
      }
-@@ -1072,6 +1076,8 @@
+@@ -1073,6 +1077,8 @@
    // details on this.
    if (value->IsString()) {
      v8::Local<v8::String> v8_string = value.As<v8::String>();
@@ -486,7 +490,7 @@
      if (state.IsUnparsedFillColor(v8_string)) {
        return;
      }
-@@ -1129,6 +1135,7 @@
+@@ -1130,6 +1136,7 @@
  }
  
  void Canvas2DRecorderContext::setLineWidth(double width) {
@@ -494,7 +498,7 @@
    if (!std::isfinite(width) || width <= 0) {
      return;
    }
-@@ -1144,6 +1151,7 @@
+@@ -1145,6 +1152,7 @@
  }
  
  void Canvas2DRecorderContext::setLineCap(const String& s) {
@@ -502,7 +506,7 @@
    LineCap cap;
    if (!ParseLineCap(s, cap)) {
      return;
-@@ -1160,6 +1168,7 @@
+@@ -1161,6 +1169,7 @@
  }
  
  void Canvas2DRecorderContext::setLineJoin(const String& s) {
@@ -510,7 +514,7 @@
    LineJoin join;
    if (!ParseLineJoin(s, join)) {
      return;
-@@ -1291,6 +1300,7 @@
+@@ -1292,6 +1301,7 @@
  }
  
  void Canvas2DRecorderContext::setGlobalAlpha(double alpha) {
@@ -518,7 +522,7 @@
    if (!(alpha >= 0 && alpha <= 1)) {
      return;
    }
-@@ -1320,6 +1330,7 @@
+@@ -1321,6 +1331,7 @@
  
  void Canvas2DRecorderContext::setGlobalCompositeOperation(
      const String& operation) {
@@ -526,7 +530,7 @@
    CompositeOperator op = kCompositeSourceOver;
    BlendMode blend_mode = BlendMode::kNormal;
    if (!ParseCanvasCompositeAndBlendMode(operation, op, blend_mode)) {
-@@ -1380,6 +1391,7 @@
+@@ -1381,6 +1392,7 @@
  }
  
  void Canvas2DRecorderContext::scale(double sx, double sy) {
@@ -534,7 +538,7 @@
    // TODO(crbug.com/40153853): Investigate the performance impact of simply
    // calling the 3d version of this function
    cc::PaintCanvas* c = GetOrCreatePaintCanvas();
-@@ -1410,6 +1422,7 @@
+@@ -1411,6 +1423,7 @@
  }
  
  void Canvas2DRecorderContext::rotate(double angle_in_radians) {
@@ -542,7 +546,7 @@
    cc::PaintCanvas* c = GetOrCreatePaintCanvas();
    if (!c) {
      return;
-@@ -1436,6 +1449,7 @@
+@@ -1437,6 +1450,7 @@
  }
  
  void Canvas2DRecorderContext::translate(double tx, double ty) {
@@ -550,7 +554,7 @@
    // TODO(crbug.com/40153853): Investigate the performance impact of simply
    // calling the 3d version of this function
    cc::PaintCanvas* c = GetOrCreatePaintCanvas();
-@@ -1475,6 +1489,7 @@
+@@ -1476,6 +1490,7 @@
                                          double m22,
                                          double dx,
                                          double dy) {
@@ -558,7 +562,7 @@
    cc::PaintCanvas* c = GetOrCreatePaintCanvas();
    if (!c) {
      return;
-@@ -1517,6 +1532,7 @@
+@@ -1518,6 +1533,7 @@
  // |effective_zoom_| in resetTransform instead of setTransform, to avoid
  // integrating it twice if we have resetTransform and setTransform API calls.
  void Canvas2DRecorderContext::resetTransform() {
@@ -566,7 +570,7 @@
    cc::PaintCanvas* c = GetOrCreatePaintCanvas();
    if (!c) {
      return;
-@@ -1559,6 +1575,7 @@
+@@ -1560,6 +1576,7 @@
                                             double m22,
                                             double dx,
                                             double dy) {
@@ -574,7 +578,7 @@
    if (!std::isfinite(m11) || !std::isfinite(m21) || !std::isfinite(dx) ||
        !std::isfinite(m12) || !std::isfinite(m22) || !std::isfinite(dy)) {
      return;
-@@ -1597,6 +1614,7 @@
+@@ -1598,6 +1615,7 @@
  }
  
  void Canvas2DRecorderContext::beginPath() {
@@ -582,7 +586,7 @@
    Clear();
  }
  
-@@ -1702,10 +1720,12 @@
+@@ -1703,10 +1721,12 @@
  }
  
  void Canvas2DRecorderContext::fill() {
@@ -595,7 +599,7 @@
    FillImpl(CanvasFillRuleToSkiaFillType(winding));
  }
  
-@@ -1730,6 +1750,7 @@
+@@ -1731,6 +1751,7 @@
  }
  
  void Canvas2DRecorderContext::stroke() {
@@ -603,7 +607,7 @@
    DrawPathInternal(*this, CanvasRenderingContext2DState::kStrokePaintType,
                     SkPathFillType::kWinding, UsePaintCache::kDisabled);
  }
-@@ -1743,6 +1764,8 @@
+@@ -1744,6 +1765,8 @@
                                         double y,
                                         double width,
                                         double height) {
@@ -612,7 +616,7 @@
    if (!CanvasRenderingContext::ValidateRectForCanvas(x, y, width, height)) {
      return;
    }
-@@ -1806,6 +1829,7 @@
+@@ -1807,6 +1830,7 @@
                                           double y,
                                           double width,
                                           double height) {
@@ -620,7 +624,7 @@
    if (!CanvasRenderingContext::ValidateRectForCanvas(x, y, width, height)) {
      return;
    }
-@@ -1964,6 +1988,7 @@
+@@ -1965,6 +1989,7 @@
                                          double y,
                                          double width,
                                          double height) {
@@ -717,7 +721,7 @@
      path_builder_.SetIsVolatile(true);
 --- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
 +++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
-@@ -32,9 +32,12 @@
+@@ -32,10 +32,13 @@
  
  #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
  
@@ -725,17 +729,17 @@
  #include "base/compiler_specific.h"
  #include "base/logging.h"
  #include "base/memory/ptr_util.h"
+ #include "base/types/optional_util.h"
 +#include "components/ungoogled/ungoogled_switches.h"
 +#include "third_party/blink/renderer/platform/graphics/static_bitmap_image.h"
  #include "third_party/blink/renderer/platform/image-encoders/image_encoder_utils.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
  #include "third_party/blink/renderer/platform/wtf/text/base64.h"
-@@ -144,8 +147,15 @@
+@@ -149,12 +152,19 @@
  
  bool ImageDataBuffer::EncodeImage(const ImageEncodingMimeType mime_type,
                                    const double& quality,
 -                                  Vector<unsigned char>* encoded_image) const {
--  return ImageEncoder::Encode(encoded_image, pixmap_, mime_type, quality);
 +                                  Vector<unsigned char>* encoded_image,
 +                                  uint64_t effective_seed) const {
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -744,7 +748,12 @@
 +    // seed threaded in from the caller (0 = global fallback).
 +    StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info(), 0, 0, effective_seed);
 +  }
-+  return ImageEncoder::Encode(encoded_image, pixmap_, mime_type, quality, effective_seed);
+   std::optional<skhdr::Metadata> hdr_metadata =
+       ImageEncoderUtils::ToSkHdrMetadata(hdr_metadata_);
+   return ImageEncoder::Encode(encoded_image, pixmap_,
+                               base::OptionalToPtr(hdr_metadata), mime_type,
+-                              quality);
++                              quality, effective_seed);
  }
  
  String ImageDataBuffer::ToDataURL(const ImageEncodingMimeType mime_type,
@@ -758,7 +767,7 @@
  #include <memory>
  
  #include "base/containers/span.h"
-@@ -55,7 +56,8 @@
+@@ -58,7 +59,8 @@
                     const double& quality) const;
    bool EncodeImage(const ImageEncodingMimeType mime_type,
                     const double& quality,
@@ -1036,9 +1045,9 @@
  }
 --- a/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
 +++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
-@@ -38,7 +38,9 @@
- 
-   StaticBitmapImage(ImageOrientation orientation) : orientation_(orientation) {}
+@@ -42,7 +42,9 @@
+               /*is_cors_same_origin=*/true),
+         orientation_(orientation) {}
  
 -  static void ShuffleSubchannelColorData(const void *addr, const SkImageInfo& info);
 +  // `bottom_up` marks a buffer whose row 0 is the BOTTOM of the surface (WebGL readPixels);
@@ -1049,9 +1058,9 @@
  
 --- a/third_party/blink/renderer/platform/image-encoders/image_encoder.cc
 +++ b/third_party/blink/renderer/platform/image-encoders/image_encoder.cc
-@@ -45,10 +45,12 @@
- bool ImageEncoder::Encode(Vector<unsigned char>* dst,
+@@ -53,10 +53,12 @@
                            const SkPixmap& src,
+                           const skhdr::Metadata* hdr_metadata,
                            ImageEncodingMimeType mime_type,
 -                          double quality) {
 +                          double quality,
@@ -1076,9 +1085,9 @@
  #include "base/check_op.h"
  #include "base/memory/raw_ptr.h"
  #include "third_party/blink/renderer/platform/platform_export.h"
-@@ -64,7 +66,8 @@
-   static bool Encode(Vector<unsigned char>* dst,
+@@ -69,7 +71,8 @@
                       const SkPixmap& src,
+                      const skhdr::Metadata* hdr_metadata,
                       ImageEncodingMimeType mime_type,
 -                     double quality);
 +                     double quality,

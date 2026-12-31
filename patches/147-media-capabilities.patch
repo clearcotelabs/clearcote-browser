@@ -39,7 +39,7 @@
  // static
  bool UseGpuFactoriesForPowerEfficient(
      ExecutionContext* execution_context,
-@@ -1445,6 +1469,9 @@
+@@ -1446,6 +1470,9 @@
  
    const int callback_id = InsertCallbackAndScheduleTimeout(
        resolver, access, request_time, QueryType::kDecoding);
@@ -49,7 +49,7 @@
  
    media::mojom::blink::PredictionFeaturesPtr features =
        media::mojom::blink::PredictionFeatures::New(
-@@ -1579,11 +1606,26 @@
+@@ -1580,11 +1607,26 @@
        info->setSupported(false);
      }
    } else {
@@ -79,7 +79,7 @@
    const base::TimeDelta process_time =
        base::TimeTicks::Now() - pending_cb->request_time;
    UMA_HISTOGRAM_TIMES("Media.Capabilities.DecodingInfo.Time.Video",
-@@ -1630,6 +1672,16 @@
+@@ -1631,6 +1673,16 @@
    }
    PendingCallbackState* pending_cb = pending_cb_map_.at(callback_id);
  
@@ -96,7 +96,7 @@
    pending_cb->is_gpu_factories_supported = is_supported;
    ResolveCallbackIfReady(callback_id);
  }
-@@ -1646,6 +1698,36 @@
+@@ -1647,6 +1699,36 @@
    }
    PendingCallbackState* pending_cb = pending_cb_map_.at(callback_id);
  

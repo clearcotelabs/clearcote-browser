@@ -339,7 +339,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
      cached_hardware_concurrency_ = hardware_concurrency;
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -1722,7 +1722,7 @@
+@@ -1711,7 +1711,7 @@
  bool PersonaWindowActive() {
    static const bool kPersonaActive = [] {
      const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
@@ -437,7 +437,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    if (!context)
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-@@ -462,7 +462,9 @@
+@@ -466,7 +466,9 @@
    // the persona's Windows WASAPI sample rate so the Linux build host's audio
    // backend rate cannot leak. An explicitly requested rate is still honoured,
    // matching real Chrome behaviour.
@@ -448,7 +448,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
    if (context_options->hasSampleRate()) {
      sample_rate = context_options->sampleRate();
    }
-@@ -1342,7 +1344,9 @@
+@@ -1423,7 +1425,9 @@
    // Coherence: real base_latency_ is derived from the host audio backend
    // (frames-per-buffer / rate) and would expose the Linux build host. Report
    // the persona's Windows WASAPI baseLatency instead.
@@ -459,7 +459,7 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
  }
  
  double AudioContext::outputLatency() const {
-@@ -1355,7 +1359,10 @@
+@@ -1436,7 +1440,10 @@
    // quantizer real Chrome uses (8ms with no mic permission, 1ms when granted)
    // so the reported value always lands on the grid genuine Chrome can produce.
    double factor = GetOutputLatencyQuantizingFactor();
@@ -488,6 +488,6 @@ voices, UA-CH version, heap limit and GPU string together; seed B's page reports
 -  if ((command_line->HasSwitch(switches::kFingerprint) ||
 -       command_line->HasSwitch(switches::kFingerprintProfile)) &&
 +  if (ungoogled::PersonaActive() &&
-       creation_params.CreationType() == kCreateFontByFamily &&
+       creation_params.CreationType() == FontFaceCreationType::kFamily &&
        alternate_font_name != AlternateFontName::kLastResort) {
  

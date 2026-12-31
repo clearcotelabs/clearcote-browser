@@ -8,7 +8,7 @@
  #include "content/public/common/main_function_params.h"
  #include "content/public/common/profiling.h"
  #include "content/public/common/url_constants.h"
-@@ -1230,6 +1231,28 @@
+@@ -1246,6 +1247,28 @@
  
  #if !defined(BUILDING_CHROME_RENDERER)
    const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
@@ -2433,15 +2433,15 @@
        "//chrome/browser/content_settings:content_settings_factory",
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -11,6 +11,7 @@
- #include "base/trace_event/trace_event.h"
+@@ -13,6 +13,7 @@
  #include "chrome/app/chrome_command_ids.h"
  #include "chrome/browser/actor/actor_util.h"
+ #include "chrome/browser/actor/javascript_dialog_interceptor.h"
 +#include "chrome/browser/ai_agent/agent_controller.h"
  #include "chrome/browser/background/background_contents.h"
  #include "chrome/browser/background/background_contents_service.h"
  #include "chrome/browser/background/background_contents_service_factory.h"
-@@ -1504,6 +1505,20 @@
+@@ -1553,6 +1554,20 @@
               : std::string();
  }
  
@@ -2464,7 +2464,7 @@
      const gfx::Rect& rect,
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
-@@ -242,6 +242,16 @@
+@@ -243,6 +243,16 @@
                                    blink::mojom::MediaStreamType type) override;
    std::string GetTitleForMediaControls(
        content::WebContents* web_contents) override;
@@ -2723,7 +2723,7 @@
 +}  // namespace content
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -221,6 +221,7 @@
+@@ -222,6 +222,7 @@
      "hid_delegate.h",
      "histogram_fetcher.h",
      "host_zoom_map.h",
