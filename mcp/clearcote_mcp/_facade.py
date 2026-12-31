@@ -353,8 +353,8 @@ class ClearcoteBrowser:
             await self._goto(self._page, url)
         return self._page
 
-    async def solve_captcha(self, solve, timeout: float) -> dict:
-        """`solve(page, timeout)` is the SDK's solve_captcha_async with the solver the user named."""
+    async def solve_challenge(self, solve, timeout: float) -> dict:
+        """`solve(page, timeout)` is the SDK's solve_challenge_async with the solver the user named."""
         solved = await solve(self._page, timeout=timeout)
         return {"status": "ok", "url": self._page.url, "solved": bool(solved)}
 

@@ -138,17 +138,17 @@ formats changed in 0.3.0: see [CHANGELOG.md](CHANGELOG.md).
 Jet) on a cloud browser, returning its JSON result (`run_status`, `result.output`, `cost_eur`). Listed
 only when `CLEARCOTE_API_KEY` is set.
 
-## A captcha solver of your own (optional, off by default)
+## A challenge solver of your own (optional, off by default)
 
-Clearcote ships no captcha solver and no model. If you installed a solver package yourself, you can let the agent
-call it on the current page with the `solve_captcha` tool. The tool exists only when you name the solver:
+Clearcote ships no challenge solver and no model. If you installed a solver package yourself, you can let the agent
+call it on the current page with the `solve_challenge` tool. The tool exists only when you name the solver:
 
 | env | effect |
 |---|---|
-| `CLEARCOTE_CAPTCHA_SOLVER` | the solver's async class, as `package.module:ClassName`. Unset: no `solve_captcha` tool |
-| `CLEARCOTE_CAPTCHA_TIMEOUT` | seconds one call may take (default 120) |
-| `CLEARCOTE_CAPTCHA_MAX_CALLS` | calls per server run (default 20) |
-| `CLEARCOTE_CAPTCHA_ON_SHARED_LOGINS` | `1` → also allowed on a site whose login you shared from your own Chrome |
+| `CLEARCOTE_CHALLENGE_SOLVER` | the solver's async class, as `package.module:ClassName`. Unset: no `solve_challenge` tool |
+| `CLEARCOTE_CHALLENGE_TIMEOUT` | seconds one call may take (default 120) |
+| `CLEARCOTE_CHALLENGE_MAX_CALLS` | calls per server run (default 20) |
+| `CLEARCOTE_CHALLENGE_ON_SHARED_LOGINS` | `1` → also allowed on a site whose login you shared from your own Chrome |
 
 - The class is created with no arguments and must have `async solve(page)`, taking the Playwright page. It reads its
   own key or model endpoint from its own settings; this server passes none.

@@ -149,7 +149,7 @@ from ._docker import DockerUnavailableError, docker_requested, launch_docker
 
 from ._hold import press_and_hold
 from ._challenge import IsolatedEvaluateError, isolated_evaluate, wait_for_challenge
-from ._captcha import CaptchaSolverError, solve_captcha, solve_captcha_async
+from ._solver import ChallengeSolverError, solve_challenge, solve_challenge_async
 
 __all__ = [
     "launch",
@@ -159,9 +159,9 @@ __all__ = [
     "isolated_evaluate",
     "wait_for_challenge",
     "IsolatedEvaluateError",
-    "solve_captcha",
-    "solve_captcha_async",
-    "CaptchaSolverError",
+    "solve_challenge",
+    "solve_challenge_async",
+    "ChallengeSolverError",
     "Cloud",
     "AsyncCloud",
     "CloudError",

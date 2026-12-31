@@ -459,16 +459,16 @@ element to show). In `clearcote.async_api` it is awaited and `until` may be asyn
 headed run. Both default to off for a local launch (a cloud launch defaults `humanize` to on); everything
 stays standard Playwright when `humanize=False`.
 
-**A captcha solver of your own** (`solve_captcha`, optional). Clearcote ships no captcha solver and no model. If
+**A challenge solver of your own** (`solve_challenge`, optional). Clearcote ships no challenge solver and no model. If
 you installed a solver package yourself, this hands it a page when you call it. Nothing runs by itself.
 
 ```python
 import os, clearcote
-os.environ["CLEARCOTE_CAPTCHA_SOLVER"] = "your_solver.module:ClassName"   # or pass solver=
+os.environ["CLEARCOTE_CHALLENGE_SOLVER"] = "your_solver.module:ClassName"   # or pass solver=
 page = clearcote.launch().new_page()
 page.goto("https://your-test-site.example/form")
-solved = clearcote.solve_captcha(page)          # True when the solver says it solved it
-# async page: await clearcote.solve_captcha_async(page, timeout=120)  (name the solver's async class)
+solved = clearcote.solve_challenge(page)          # True when the solver says it solved it
+# async page: await clearcote.solve_challenge_async(page, timeout=120)  (name the solver's async class)
 ```
 
 The class is created with no arguments and needs `solve(page)`; it reads its own key or model endpoint from its

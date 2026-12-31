@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- `solve_captcha` (optional, off by default): hands the current page to a captcha solver package that you installed and
-  named in `CLEARCOTE_CAPTCHA_SOLVER`. Clearcote ships no solver. The tool is not listed without that setting, is
-  refused on a site whose login was shared from your own Chrome unless `CLEARCOTE_CAPTCHA_ON_SHARED_LOGINS=1`, and has
-  a time limit and a call limit. Needs a `clearcote` release with `solve_captcha_async`.
+- `solve_challenge` (optional, off by default): hands the current page to a challenge solver package that you installed and
+  named in `CLEARCOTE_CHALLENGE_SOLVER`. Clearcote ships no solver. The tool is not listed without that setting, is
+  refused on a site whose login was shared from your own Chrome unless `CLEARCOTE_CHALLENGE_ON_SHARED_LOGINS=1`, and has
+  a time limit and a call limit. Needs a `clearcote` release with `solve_challenge_async`.
 
 ## 0.4.1
 
