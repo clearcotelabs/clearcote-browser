@@ -103,7 +103,9 @@ other CDP client to the same stealth browser)
 `name_task` (what the extension calls this agent)
 
 **Window** · `show_browser` (put the browser in a window on your screen, or hide it again; its tabs load again, so
-unsent form text is lost. Not in cloud mode)
+unsent form text is lost. Not in cloud mode). Close the window yourself and the next call opens it again with its tabs;
+the answer then has a `browser_restarted` note. With `CLEARCOTE_HEADLESS=0` the window opens at the first call, not when
+the chat starts (`CLEARCOTE_MCP_PREWARM=1` opens it at the start).
 
 ### Logins from your own Chrome
 
@@ -111,11 +113,14 @@ With the Clearcote browser extension you share one site's login with the agent's
 chat. Ask the agent to "connect the Clearcote extension", type its code into the extension once, then press **Share
 login** on a site you are logged in to. The extension is not in the Chrome Web Store yet.
 
-- The login is kept in memory: it is gone when the server stops, or when you press **Remove**. In cloud mode
+- The server keeps the login in memory: it is gone when the server stops, or when you press **Remove**. The browser
+  keeps its cookies, encrypted, in a temporary profile on disk, deleted when the browser ends. Should the server be
+  killed, the next one to start deletes that profile. In cloud mode
   (`CLEARCOTE_CLOUD=1`) it goes to your hosted session; the extension says so before you share.
 - The agent acts as you on that site. `get_cookies` hides the login's cookie values and `save_profile` leaves the site
   out, but `evaluate_js` and a client attached through `get_cdp_endpoint` can still read what the browser holds.
-- **Remove** takes the login out of this browser. It does not end the session at the site: log out there for that.
+- **Remove** takes the login out of this browser. It does not end the session at the site: log out there for that. A
+  login the agent made with it (another site, signed in to with Google) stays until that browser ends.
 - Some sites tie a login to one device or address, or keep it in session storage or IndexedDB; those may ask you to
   log in again.
 - The connection (a key, no login) is kept in `~/.clearcote/mcp-extension.json`; `CLEARCOTE_MCP_EXTENSION_FILE` moves
