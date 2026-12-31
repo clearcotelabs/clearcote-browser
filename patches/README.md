@@ -10,6 +10,10 @@ They are listed in [`series`](series) and applied in order with ungoogled's quil
 patch tool (`patches.py apply`, `-p1`). Reading these diffs *is* how you audit what Clearcote
 changes in the engine — there is no compiled-in behavior that isn't here.
 
+> **Scope.** This patch set stays as it is. It is moved to each new Chromium major so the open build
+> keeps up with Chromium's security fixes, and it gets the changes that move needs. New stealth work
+> goes into the licensed build and is not published here.
+
 > [`../docs/PATCHES.md`](../docs/PATCHES.md) is the broader **design manifest** (the full
 > coherence model and the roadmap of surfaces still to come). This README documents what the
 > committed patch set actually contains today.
