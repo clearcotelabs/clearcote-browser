@@ -1,5 +1,12 @@
 # clearcote-mcp changelog
 
+## 0.6.0
+
+- `solve_challenge` (optional, off by default): hands the current page to a challenge solver package that you installed and
+  named in `CLEARCOTE_CHALLENGE_SOLVER`. Clearcote ships no solver. The tool is not listed without that setting, is
+  refused on a site whose login was shared from your own Chrome unless `CLEARCOTE_CHALLENGE_ON_SHARED_LOGINS=1`, and has
+  a time limit and a call limit. Needs `clearcote` 0.85.0 or newer.
+
 ## 0.5.0
 
 - The user can move the browser to Clearcote cloud, and back, from the browser extension (`CLEARCOTE_API_KEY` needed). It

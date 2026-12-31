@@ -149,6 +149,7 @@ from ._docker import DockerUnavailableError, docker_requested, launch_docker
 
 from ._hold import press_and_hold
 from ._challenge import IsolatedEvaluateError, isolated_evaluate, wait_for_challenge
+from ._solver import ChallengeSolverError, solve_challenge, solve_challenge_async
 
 __all__ = [
     "launch",
@@ -158,6 +159,9 @@ __all__ = [
     "isolated_evaluate",
     "wait_for_challenge",
     "IsolatedEvaluateError",
+    "solve_challenge",
+    "solve_challenge_async",
+    "ChallengeSolverError",
     "Cloud",
     "AsyncCloud",
     "CloudError",
@@ -236,7 +240,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.84.0"
+__version__ = "0.85.0"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
