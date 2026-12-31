@@ -171,8 +171,10 @@ def sweep_leftovers() -> int:
 class ClearcoteBrowser:
     """One shared, stealth clearcote browser + its Playwright attachment."""
 
-    def __init__(self, persona: dict | None = None, cloud: bool = False, guard: bool = False):
+    def __init__(self, persona: dict | None = None, cloud: bool = False, guard: bool = False,
+                 humanize: bool = False):
         self._persona = persona or {}
+        self._humanize = humanize  # the mouse moves and the keys are pressed as a person does it (local browser only)
         self._cloud = cloud
         self._guard = guard       # check every request the browser makes (see _egress.py)
         self._srv = None          # clearcote._serve.Server
@@ -227,6 +229,12 @@ class ClearcoteBrowser:
         self._page = self._ctx.pages[0] if self._ctx.pages else await self._ctx.new_page()
         if self._guard:
             await _egress.guard_context(self._ctx)
+        if self._humanize:
+            # serve() only starts the browser: the input methods are this Playwright connection's to wrap. Covers the
+            # tabs it has and every one opened later, by a tool, the page or the user.
+            from clearcote._humanize_async import install_humanize_on_context
+            await install_humanize_on_context(self._ctx, True, browser=self._browser,
+                                              seed=self._persona.get("fingerprint"))
         self._watch_tabs()
         self._browser.on("disconnected", lambda *_: self._ended())
 
@@ -476,6 +484,9 @@ class ClearcoteBrowser:
         self._page = await self._ctx.new_page()
         if self._guard:  # before its first navigation, so its first redirect is held too
             await _egress.guard_redirects(self._ctx, self._page)
+        if self._humanize:  # now, not when the context's own page event gets to it: the next call may be a click
+            from clearcote._humanize_async import attach_humanize
+            await attach_humanize(self._browser, self._page, True, seed=self._persona.get("fingerprint"))
         if url:
             await self._goto(self._page, url)
         return {"status": "ok", "url": self._page.url, "index": len(self._ctx.pages) - 1}
