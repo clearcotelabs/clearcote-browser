@@ -947,9 +947,9 @@ contacts the license backend).
 <!-- The rows below mirror site/lib/tiers.ts, which is the single source of truth for the
      free/PRO split. If you change one, change the other (and the sibling SDK README). -->
 
-The identity surface is **free in full**. A licence does not unlock "more spoofing" — every fingerprint
-control below is in the open build. The licensed build adds behavioural realism that needs recorded
-data or engine work held out of the public tree. **It is free for one browser at a time with the free key**
+Every fingerprint control in the table below is in the open build. The open build keeps this public patch
+set and moves it to each new Chromium major; new stealth work goes into the licensed build only, along with
+behavioural realism that needs recorded data. **It is free for one browser at a time with the free key**
 (sign in at [clearcotelabs.com](https://clearcotelabs.com/pricing#free), needs SDK 0.55.0+); **Personal** runs up to 15 browsers at once;
 **PRO** runs up to 250, adds recorded mouse motion and email support.
 
@@ -963,6 +963,7 @@ data or engine work held out of the public tree. **It is free for one browser at
 | Proxy + `geoip` locale/timezone coherence | ✅ | ✅ | ✅ |
 | Humanized input (`humanize`) — synthetic bézier paths | ✅ | ✅ | ✅ |
 | **Humanized input — real recorded human trajectories** (clicks at a position) | — | — | ✅ |
+| **New stealth patches** | — | ✅ | ✅ |
 | **Coalesced pointer samples** (`getCoalescedEvents` realism) | — | ✅ | ✅ |
 | **Coherent WebRTC srflx fabrication** (`webrtcIp`) | — | ✅ | ✅ |
 | **WebRTC host-candidate concealment** (`.local` names) | — | ✅ | ✅ |

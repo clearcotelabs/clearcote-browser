@@ -2,6 +2,11 @@
 
 Clearcote is being built in the open. This roadmap is intentionally public so you can see where we're headed, hold us to it, and jump in. Dates are deliberately omitted — we ship milestones when they're verifiable, not before.
 
+> **Scope of the open build (from December 2026):** the open build keeps the public patch set it has
+> today and follows new Chromium majors with it, so it stays current with Chromium's security fixes.
+> Only the newest open build is kept up to date. New stealth work goes into the licensed build, see
+> [Builds and tiers](README.md#builds-and-tiers).
+
 > **TL;DR:** a fully open, reproducible Chromium build with engine-level privacy/identity controls and a Playwright-compatible SDK — released with checksums and build attestation so anyone can confirm exactly what they're running.
 
 ---

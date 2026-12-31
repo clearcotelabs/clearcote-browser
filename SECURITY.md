@@ -38,7 +38,8 @@ and credit you in the advisory unless you would rather stay anonymous.
 
 ## Supported versions
 
-Clearcote is pre-1.0; only the **latest release** receives fixes. Please upgrade
+Clearcote is pre-1.0; only the **latest release** receives fixes. The open build follows new
+Chromium majors with its existing patch set, and older open builds get no updates. Please upgrade
 before reporting (the SDKs and the `update_clearcote` flow always pull the latest
 pinned build).
 

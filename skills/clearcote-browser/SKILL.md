@@ -106,6 +106,7 @@ https://www.clearcotelabs.com/docs/mcp
 
 ## Free and paid
 
-The open build needs no key. A licence key (`CLEARCOTE_LICENSE_KEY` or `license_key=`) unlocks the newer builds
-and more concurrency. `launch(cloud=True)` runs the same code on a hosted Clearcote browser and needs an API key.
+The open build needs no key. It keeps its public patch set and follows new Chromium majors; new stealth patches
+go into the licensed build only. A licence key (`CLEARCOTE_LICENSE_KEY` or `license_key=`) unlocks the licensed
+builds and more concurrency. `launch(cloud=True)` runs the same code on a hosted Clearcote browser and needs an API key.
 Details: https://www.clearcotelabs.com/pricing

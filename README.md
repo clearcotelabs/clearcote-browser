@@ -444,15 +444,17 @@ There is one open build and one licensed build. The licensed build is offered th
 |---|---|---|---|---|
 | Account | None | A GitHub account at least 30 days old, a card check (never charged) or a company Google account | Clearcote account | Clearcote account |
 | Build | Open, reproducible from this repo | Latest licensed build | Licensed build | Licensed build |
-| New Chromium majors | A few months after Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome |
+| New Chromium majors | Soon after the licensed build | Usually within two weeks of Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome |
+| New stealth patches | No. The public patch set stays as it is | Yes | Yes | Yes |
 | Private stealth patches, profile library | No | Yes | Yes | Yes |
 | Humanized motion | Generated paths | Generated paths | Generated paths | Recorded from real people, for clicks at a position |
-| Older builds and version pinning | Open builds | Latest only | Yes | Yes |
+| Older builds and version pinning | Open builds, without updates | Latest only | Yes | Yes |
 | Browsers at the same time | Unlimited | 1 | Up to 15 | Up to 250, more on request |
 | Support | GitHub issues | GitHub issues | GitHub issues and the docs | Email from the owner |
 
-- The open build has the full identity surface: personas, render noise, TLS profiles, humanized input. No tier unlocks more spoofing.
-- The licensed build adds stealth work that is kept private, so it is **not** reproducible from public source.
+- The open build has the public patch set in [`patches/`](patches/): personas, render noise, TLS profiles, humanized input.
+- That patch set stays as it is. Each new Chromium major gets an open build with the same patches, so the open build keeps up with Chromium's security fixes. Only the newest open build is kept up to date.
+- New stealth work goes into the licensed build only. It is kept private, so the licensed build is **not** reproducible from public source. If you need the newer patches, [get a free key](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=open-build-scope#free) or a paid plan.
 - A licence key goes in `CLEARCOTE_LICENSE_KEY=cc_lic_...`, `license_key=` / `licenseKey`, or `clearcote login`. The free key and Personal need SDK 0.55.0 or newer.
 
 [Get a free key](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers#free) · [Get Pro](https://www.clearcotelabs.com/pricing?utm_source=github&utm_medium=readme&utm_content=builds-and-tiers) · per-feature table: [Node](sdk/node/README.md#whats-in-each-tier)
@@ -474,8 +476,9 @@ There is one open build and one licensed build. The licensed build is offered th
 | **149** (`149.0.7827.114`) | Open build | Available |
 
 The free key always runs the newest licensed build; Personal and Pro can also pin an older one. A major
-becomes an open build some time after its licensed build, and not every major does: the open build went from
-151 straight to 158. There are no fixed dates. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
+becomes an open build soon after its licensed build. From 158 on, every new major gets an open build with the
+same public patch set, and only the newest open build is kept up to date: 149, 150 and 151 stay available
+for download and get no more updates. The open build went from 151 straight to 158. Choose a major with `launch(version="159")`, or omit `version` for the newest your tier allows.
 The list the SDK reads is at [clearcotelabs.com/api/v1/versions](https://www.clearcotelabs.com/api/v1/versions).
 
 The open 158 build carries the same public patch set as the open 151 build, moved to Chromium 158. SDK
@@ -531,6 +534,14 @@ No. Plugins such as `puppeteer-extra-plugin-stealth` change values from JavaScri
 
 **Is the licensed build open source?**
 No. The open build is BSD-3 and reproducible. The licensed build adds private patches and is not reproducible from public source.
+
+**Does the open build get new stealth patches?**
+No. The open build keeps the public patch set it has today and moves it to each new Chromium major, so it
+stays current with Chromium's security fixes. New stealth work goes into the licensed build, which is free
+for one browser at a time with a free key.
+
+**Do older open builds get updates?**
+No. Only the newest open build is kept up to date. Older ones stay on the Releases page as they are.
 
 **What is it for?**
 Privacy, QA and testing, research and lawful automation. Respect site terms and the law. See [DISCLAIMER.md](DISCLAIMER.md).
