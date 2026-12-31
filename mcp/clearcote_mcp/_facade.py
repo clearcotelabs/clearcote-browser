@@ -22,8 +22,10 @@ import concurrent.futures
 import json
 import os
 import threading
+import time
+from urllib.parse import urlsplit
 
-from . import _egress
+from . import _egress, _link
 
 
 # page_state: what the page amounts to, from neutral signals only (the main document's HTTP status and how much
@@ -45,6 +47,13 @@ def page_state(http_status: int | None, text: str) -> str:
     if len("".join((text or "").split())) < EMPTY_TEXT_CHARS:
         return "empty"
     return "ok"
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def _md(html: str) -> str:
@@ -124,6 +133,7 @@ class ClearcoteBrowser:
         self._browser = None      # playwright Browser (over CDP)
         self._ctx = None          # BrowserContext
         self._page = None         # current page
+        self._sweeps: dict[str, asyncio.Task] = {}  # site -> the watch for late cookies after its login was removed
 
     @property
     def cloud(self) -> bool:
@@ -221,6 +231,8 @@ class ClearcoteBrowser:
             return False
 
     async def close(self):
+        for site in list(self._sweeps):
+            self._stop_sweep(site)
         if self._launching is not None and self._srv is None:
             # start() was cut short while serve() ran in its thread: wait for the browser it launches, to stop it too
             try:
@@ -256,6 +268,10 @@ class ClearcoteBrowser:
         if url:
             await self._goto(self._page, url)
         return self._page
+
+    @property
+    def current_url(self) -> str:
+        return self._page.url if self._page else ""
 
     # ── read ─────────────────────────────────────────────────────────────────
     async def navigate(self, url: str) -> dict:
@@ -385,8 +401,14 @@ class ClearcoteBrowser:
             self._page = self._ctx.pages[-1] if self._ctx.pages else await self._ctx.new_page()
         return {"status": "ok", "closed": index}
 
-    async def save_profile(self, path: str) -> dict:
+    async def save_profile(self, path: str, without: tuple[str, ...] = ()) -> dict:
+        """`without`: sites whose cookies and storage stay out of the file (logins shared by the extension)."""
         state = await self._ctx.storage_state()
+        if without:
+            state["cookies"] = [c for c in state.get("cookies", [])
+                                if not any(_link.on_site(c["domain"], site) for site in without)]
+            state["origins"] = [o for o in state.get("origins", [])
+                                if not any(_link.on_site(_host(o["origin"]), site) for site in without)]
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(state, fh)
         return {"status": "ok", "path": path,
@@ -398,6 +420,139 @@ class ClearcoteBrowser:
         if state.get("cookies"):
             await self._ctx.add_cookies(state["cookies"])
         return {"status": "ok", "path": path, "cookies": len(state.get("cookies", []))}
+
+    # ── the same work in a new browser: a window cannot be shown or hidden while its browser runs ──
+    async def snapshot(self) -> dict:
+        """What the next browser needs to go on where this one is: cookies, local storage, the tabs and the current
+        one. Not session storage, history or what is typed in a form."""
+        state = await self._ctx.storage_state()
+        pages = [p for p in self._ctx.pages if p.url.startswith(("http://", "https://"))]
+        return {"cookies": state.get("cookies", []), "tabs": [p.url for p in pages],
+                "current": pages.index(self._page) if self._page in pages else None,
+                "storage": {o["origin"]: {i["name"]: i["value"] for i in o["localStorage"]}
+                            for o in state.get("origins", []) if o.get("localStorage")}}
+
+    async def restore(self, state: dict) -> int:
+        """Take over a snapshot. Returns how many tabs did not load again."""
+        for cookie in state["cookies"]:
+            try:
+                await self._ctx.add_cookies([cookie])
+            except Exception:
+                pass
+        for origin, items in state["storage"].items():
+            try:
+                await self._set_local_storage(origin, items)
+            except Exception:
+                pass
+
+        async def load(page, url):
+            try:
+                await self._goto(page, url, timeout=15000)
+                return True
+            except Exception:
+                return False
+        pages = [self._page if i == 0 else await self._ctx.new_page() for i in range(len(state["tabs"]))]
+        loaded = await asyncio.gather(*map(load, pages, state["tabs"]))
+        if state["current"] is not None:
+            self._page = pages[state["current"]]
+        return loaded.count(False)
+
+    async def to_front(self) -> None:
+        """Bring the window forward, out of the taskbar if it was minimized."""
+        cdp = await self._ctx.new_cdp_session(self._page)
+        try:
+            window = await cdp.send("Browser.getWindowForTarget")
+            if window["bounds"].get("windowState") == "minimized":
+                await cdp.send("Browser.setWindowBounds", {"windowId": window["windowId"],
+                                                           "bounds": {"windowState": "normal"}})
+        finally:
+            await cdp.detach()
+        await self._page.bring_to_front()
+
+    # ── logins handed over by the browser extension (see _link.py) ───────────
+    async def add_login(self, login: dict) -> dict:
+        """Put one site's login in this browser, in place of whatever it had for that site. Returns how many cookies
+        the browser took and how many it refused."""
+        self._stop_sweep(login["site"])
+        await self._clear_site(login["site"], login["storage"])
+        taken = refused = 0
+        for cookie in login["cookies"]:  # one by one: a cookie the browser refuses must not cost the others
+            try:
+                await self._ctx.add_cookies([cookie])
+                taken += 1
+            except Exception:
+                refused += 1
+        for origin, items in login["storage"].items():
+            await self._set_local_storage(origin, items)
+        return {"cookies": taken, "cookies_refused": refused}
+
+    async def remove_login(self, login: dict) -> None:
+        """Log this browser out of the site: its open pages, cookies and storage go."""
+        site = login["site"]
+        origins = set(login["storage"])
+        for page in list(self._ctx.pages):
+            if _link.on_site(_host(page.url), site):
+                origins.add("/".join(page.url.split("/")[:3]))
+                await page.goto("about:blank")  # a page still open would keep what it has in memory, and write it back
+        self._stop_sweep(site)
+        await self._clear_site(site, origins)
+        # The site may still be answering a request made before (an image, the tab's icon), and that answer can set the
+        # login's cookie again. Removed means removed: wait until none comes back, then watch a while longer.
+        clean_since = give_up = time.monotonic()
+        while time.monotonic() - clean_since < 1.5 and time.monotonic() - give_up < 10:
+            await asyncio.sleep(0.1)
+            if await self._delete_cookies(site):
+                clean_since = time.monotonic()
+        self._sweeps[site] = asyncio.create_task(self._sweep(site))
+
+    def _stop_sweep(self, site: str) -> None:
+        task = self._sweeps.pop(site, None)
+        if task:
+            task.cancel()
+
+    async def _sweep(self, site: str) -> None:
+        """For a slow answer: until a page of the site is open again, a cookie of it can only be a late one."""
+        try:
+            for _ in range(60):
+                await asyncio.sleep(0.5)
+                if any(_link.on_site(_host(p.url), site) for p in self._ctx.pages):
+                    return
+                await self._delete_cookies(site)
+        except Exception:  # the browser closed: its cookies went with it
+            pass
+
+    async def _delete_cookies(self, site: str) -> list[dict]:
+        cookies = [c for c in await self._ctx.cookies() if _link.on_site(c["domain"], site)]
+        if cookies:
+            cdp = await self._ctx.new_cdp_session(self._page)
+            try:
+                for c in cookies:
+                    await cdp.send("Network.deleteCookies", {k: c[k] for k in ("name", "domain", "path")})
+            finally:
+                await cdp.detach()
+        return cookies
+
+    async def _clear_site(self, site: str, origins) -> None:
+        cookies = await self._delete_cookies(site)
+        hosts = {site, "www." + site} | {c["domain"].lstrip(".") for c in cookies}
+        cdp = await self._ctx.new_cdp_session(self._page)
+        try:
+            for origin in {f"https://{host}" for host in hosts} | set(origins):
+                await cdp.send("Storage.clearDataForOrigin", {
+                    "origin": origin, "storageTypes": "local_storage,indexeddb,service_workers,cache_storage"})
+        finally:
+            await cdp.detach()
+
+    async def _set_local_storage(self, origin: str, items: dict) -> None:
+        """Through an empty page of that origin the browser is given locally: the site itself gets no request."""
+        page = await self._ctx.new_page()
+        try:
+            await page.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=""))
+            await page.goto(origin + "/", timeout=15000)
+            await page.evaluate("items => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); }",
+                                items)
+        finally:
+            await page.close()
 
     async def egress_info(self) -> dict:
         pg = self._page
