@@ -1,6 +1,6 @@
 # clearcote-mcp changelog
 
-## Unreleased
+## 0.4.0
 
 ### Logins shared by the browser extension
 
