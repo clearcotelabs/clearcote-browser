@@ -53,6 +53,21 @@ Claude Desktop / Cursor / Cline `mcpServers` config:
 }
 ```
 
+Claude Code:
+
+```bash
+claude mcp add clearcote --scope user -- npx -y clearcote-mcp
+```
+
+Codex (`~/.codex/config.toml`). The first `npx` run can take longer than the 10 s Codex allows by default:
+
+```toml
+[mcp_servers.clearcote]
+command = "npx"
+args = ["-y", "clearcote-mcp"]
+startup_timeout_sec = 120
+```
+
 The **persona lives in the environment**, so the tool surface stays clean:
 
 | env var | meaning |
@@ -83,6 +98,31 @@ selectors) · `evaluate_js` · `wait_for` · `current_page` · `get_cookies` · 
 **Session** · `save_profile` / `load_profile` (cookies + storage)
 **Stealth / infra** · `get_egress_info` (public IP + active persona) · **`get_cdp_endpoint`** (attach any
 other CDP client to the same stealth browser)
+
+**Logins** · `connect_extension` (one-time code for the Clearcote browser extension) · `list_shared_logins` ·
+`name_task` (what the extension calls this agent)
+
+**Window** · `show_browser` (put the browser in a window on your screen, or hide it again; its tabs load again, so
+unsent form text is lost. Not in cloud mode)
+
+### Logins from your own Chrome
+
+With the Clearcote browser extension you share one site's login with the agent's browser, without a password in the
+chat. Ask the agent to "connect the Clearcote extension", type its code into the extension once, then press **Share
+login** on a site you are logged in to. The extension is not in the Chrome Web Store yet.
+
+- The login is kept in memory: it is gone when the server stops, or when you press **Remove**. In cloud mode
+  (`CLEARCOTE_CLOUD=1`) it goes to your hosted session; the extension says so before you share.
+- The agent acts as you on that site. `get_cookies` hides the login's cookie values and `save_profile` leaves the site
+  out, but `evaluate_js` and a client attached through `get_cdp_endpoint` can still read what the browser holds.
+- **Remove** takes the login out of this browser. It does not end the session at the site: log out there for that.
+- Some sites tie a login to one device or address, or keep it in session storage or IndexedDB; those may ask you to
+  log in again.
+- The connection (a key, no login) is kept in `~/.clearcote/mcp-extension.json`; `CLEARCOTE_MCP_EXTENSION_FILE` moves
+  it. **Disconnect** in the extension, or deleting the file, ends it.
+- The extension names each agent by its chat. For Claude Code that is the chat's title, read from that chat's own file
+  in `~/.claude/projects`; other agents name their task with `name_task`, else it is the project folder.
+  `CLEARCOTE_MCP_LABEL` sets a fixed name. The name goes to the extension only.
 
 `navigate` and `read_page` also return `http_status` (the shown document's HTTP status; `null` when there is none,
 as for a local file or `about:blank`, or the browser has none for it) and `page_state`: `blocked` (HTTP 401, 403,

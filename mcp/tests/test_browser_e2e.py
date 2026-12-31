@@ -11,6 +11,7 @@ import os
 import pathlib
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -534,3 +535,56 @@ async def test_a_redirect_padded_with_control_characters_cannot_reach_a_private_
         for srv in (private, public):
             srv.shutdown()
             srv.server_close()
+
+
+@pytest.mark.asyncio
+async def test_a_removed_login_stays_removed_and_a_window_switch_keeps_the_rest():
+    """An answer still on its way when the login is removed sets its cookie again: after 1 s, and after 4 s."""
+    from clearcote_mcp._facade import ClearcoteBrowser
+
+    class Rolling(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.startswith("/late"):
+                time.sleep(float(self.path[6:]))
+            data = (b"<script>for (const s of [1, 4]) fetch('/late?' + s, {keepalive: true})</script>signed in"
+                    if self.path == "/room" else b"ok")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Set-Cookie", "sid=again; Path=/; HttpOnly")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except OSError:
+                pass
+
+        def log_message(self, *_a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Rolling)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    home = f"http://localhost:{srv.server_address[1]}"
+    login = {"site": "localhost", "storage": {home: {"token": "t"}},
+             "cookies": [{"name": "sid", "value": "mine", "domain": "localhost", "path": "/"}]}
+    first, second = ClearcoteBrowser({"headless": True}), ClearcoteBrowser({"headless": True})
+    try:
+        await first.start()
+        assert (await first.add_login(login))["cookies"] == 1
+        await first.navigate(home + "/plain")
+        await first.new_tab(home + "/other")
+        state = await first.snapshot()
+        await first.close()
+        await second.start()
+        assert await second.restore(state) == 0
+        assert [t["url"] for t in (await second.list_tabs())["tabs"]] == [home + "/plain", home + "/other"]
+        assert (await second.current_page())["url"] == home + "/other"
+        assert (await second.evaluate("localStorage.token"))["result"] == "t"
+        await second.navigate(home + "/room")
+        await second.remove_login(login)
+        assert (await second.cookies())["cookies"] == []
+        await asyncio.sleep(4)
+        assert (await second.cookies())["cookies"] == []
+    finally:
+        await first.close()
+        await second.close()
+        srv.shutdown()
+        srv.server_close()

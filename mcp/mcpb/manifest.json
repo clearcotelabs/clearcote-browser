@@ -116,6 +116,22 @@
       "description": "Report the browser's public egress IP (through any configured proxy) + the active persona."
     },
     {
+      "name": "connect_extension",
+      "description": "Connect the user's Clearcote browser extension, so they can share a site's login with this browser. Returns a one-time code the user types into the extension."
+    },
+    {
+      "name": "name_task",
+      "description": "Name what the agent is working on, so the user can tell it from others in the Clearcote extension."
+    },
+    {
+      "name": "show_browser",
+      "description": "Show this browser in a window on the user's screen, or hide it again. Cookies, logins and open tabs come along; the tabs load again."
+    },
+    {
+      "name": "list_shared_logins",
+      "description": "The sites whose login the user has shared with this browser through the extension."
+    },
+    {
       "name": "get_cdp_endpoint",
       "description": "Return the stealth browser's raw CDP endpoint so ANY other client (Playwright / Puppeteer / browser-use / Crawl4AI / Stagehand) can attach to the SAME browser with `connect_over_cdp`, keeping the stealth persona. This is the whole point of the drop-in model."
     }

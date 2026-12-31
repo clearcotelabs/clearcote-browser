@@ -1,5 +1,28 @@
 # clearcote-mcp changelog
 
+## Unreleased
+
+### Logins shared by the browser extension
+
+- `connect_extension` returns a one-time code that connects the Clearcote browser extension. The user can then hand
+  one site's login (cookies and local storage) from their own Chrome to this server's browser, and take it back.
+- `list_shared_logins` lists the sites shared so far.
+- Nothing listens until the extension is connected; after that the server listens on 127.0.0.1 (ports 47610-47639).
+- `get_cookies` hides the values of shared logins, and `save_profile` leaves those sites out of the file.
+
+### Any agent, by name
+
+- The extension shows each connected agent by its chat title (Claude Code), the name it gave its task (`name_task`) or
+  its folder, with the app and the page it is on.
+- One agent can be removed from the extension: it loses its shared logins and stops answering until it asks for a new
+  code. The other agents stay connected.
+- The server answers at once and starts its browser in the background. Codex drops a server that takes over 10 s.
+
+### Show the browser
+
+- `show_browser` puts the browser in a window on your screen, or hides it again, without a new session. The extension
+  has a button for it. Cookies, logins and tabs come along; the tabs load again.
+
 ## 0.3.2
 
 ### Packaging
