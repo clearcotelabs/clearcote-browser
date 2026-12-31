@@ -1,6 +1,6 @@
 # clearcote-mcp changelog
 
-## Unreleased
+## 0.5.0
 
 - The user can move the browser to Clearcote cloud, and back, from the browser extension (`CLEARCOTE_API_KEY` needed). It
   starts empty: no tab and no shared login goes along. The agent is told in `browser_restarted`.
