@@ -200,6 +200,11 @@ def server(monkeypatch):
     monkeypatch.setattr(S, "_browser", None)
     monkeypatch.setattr(S, "_visible", None)
     monkeypatch.setattr(S, "_client", None)
+    monkeypatch.setattr(S, "_place", None)
+    monkeypatch.setattr(S, "_closed", None)
+    monkeypatch.setattr(S, "_news", None)
+    for name in ("CLOUD", "API_KEY", "COUNTRY", "PROXY"):
+        monkeypatch.delenv("CLEARCOTE_" + name, raising=False)
     monkeypatch.setattr(S, "_task", "")
     for name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLEARCOTE_MCP_LABEL"):
         monkeypatch.delenv(name, raising=False)
@@ -381,6 +386,116 @@ def test_there_is_no_window_in_cloud_mode(windows, monkeypatch):
     monkeypatch.setenv("CLEARCOTE_CLOUD", "1")
     r = asyncio.run(S.show_browser())
     assert r["status"] == "error" and "cloud" in r["error"] and windows[0] == []
+
+
+# ── this computer or the cloud ───────────────────────────────────────────────
+IN_CLOUD = {**LOGIN, "cloud": True}
+
+
+def test_the_extension_can_ask_for_the_cloud(link):
+    p = pair(link)
+    link._place = lambda cloud, country: {"cloud": cloud, "country": country}
+    for data in ({"cloud": True, "country": "nl"}, {"cloud": False, "country": None}):
+        assert post(link, "/v1/place", signed(link, p, "/v1/place", data)) == (200, data)
+    for bad in ({}, [], {"cloud": "yes"}, {"cloud": True, "country": "NL"}, {"cloud": True, "country": "nl\n"}, {"cloud": True, "country": 5}):
+        assert post(link, "/v1/place", signed(link, p, "/v1/place", bad))[0] == 400
+
+
+@pytest.fixture
+def places(server, monkeypatch):
+    made = []
+
+    class Place(Browser):
+        broken = None
+
+        def __init__(self, persona, cloud=False, **_kw):
+            super().__init__()
+            self.persona, self.cloud, self.open = persona, cloud, False
+            made.append(self)
+
+        def is_healthy(self):
+            return self.open
+
+        async def start(self):
+            if Place.broken:
+                raise Place.broken
+            self.open = True
+
+        async def close(self):
+            self.open = False
+    monkeypatch.setattr(S, "ClearcoteBrowser", Place)
+    monkeypatch.setenv("CLEARCOTE_API_KEY", "cc_live_x")
+    return made, Place
+
+
+def test_a_move_to_the_cloud_and_back_takes_no_login_along(places):
+    made, _ = places
+
+    async def go():
+        await S._b()
+        await S._take_login(L.parse_login(LOGIN))
+        assert await S._set_place(True, "nl") == {"ok": True, "cloud": True, "moved": True}
+        home, cloud = made
+        assert not home.open and cloud.cloud and cloud.calls == [] and S._logins == {}
+        assert cloud.persona["country"] == "nl" and cloud.persona["proxy_session"].startswith("mcp-")
+        assert S._link_info()["cloud"] and S._link_info()["country"] == "nl" and "cloud" in S._news
+        assert (await S._set_place(True, "nl"))["moved"] is False and len(made) == 2
+        await S._take_login(L.parse_login(IN_CLOUD))
+        cloud.open = False                           # the session ended: the next one has the same address and the login
+        await S._b()
+        assert made[2].persona == cloud.persona and made[2].calls == [("add", "example.com")]
+        await S._set_place(False, None)
+        assert not made[2].open and not made[3].cloud and made[3].calls == [] and S._logins == {}
+    asyncio.run(go())
+
+
+def test_a_login_only_goes_where_its_user_agreed_to(places):
+    async def go():
+        with pytest.raises(L.Refused, match="has moved"):
+            await S._take_login(L.parse_login(IN_CLOUD))
+        await S._set_place(True, "nl")
+        with pytest.raises(L.Refused, match="has moved"):
+            await S._take_login(L.parse_login(LOGIN))
+        for site in ("google.com", "google.co.uk", "github.com"):
+            login = L.parse_login({"site": site, "cloud": True, "storage": [],
+                                   "cookies": [{"name": "a", "value": "b", "domain": site, "path": "/"}]})
+            with pytest.raises(L.Refused, match="cannot go to the cloud"):
+                await S._take_login(login)
+        assert S._logins == {}
+    asyncio.run(go())
+
+
+def test_a_move_that_fails_changes_nothing(places):
+    made, kind = places
+
+    async def go():
+        await S._b()
+        await S._take_login(L.parse_login(LOGIN))
+        for broken in (RuntimeError("no credit"), asyncio.CancelledError()):
+            kind.broken = broken
+            with pytest.raises(L.Refused if isinstance(broken, Exception) else asyncio.CancelledError):
+                await S._set_place(True, "nl")
+            assert made[0].open and S._browser is made[0] and not S._cloud_mode() and "example.com" in S._logins and S._starting is None
+    asyncio.run(go())
+
+
+def test_the_cloud_needs_a_key_and_a_country(places, monkeypatch):
+    async def go():
+        with pytest.raises(L.Refused, match="country"):
+            await S._set_place(True, None)
+        monkeypatch.setenv("CLEARCOTE_CLOUD", "1")   # switched on in the settings, without a country
+        with pytest.raises(L.Refused, match="country"):
+            await S._take_login(L.parse_login(IN_CLOUD))
+        monkeypatch.setenv("CLEARCOTE_COUNTRY", "DE")
+        await S._take_login(L.parse_login(IN_CLOUD))
+        assert S._cloud_persona_from_env()["country"] == "de"
+        monkeypatch.setenv("CLEARCOTE_PROXY", "http://h:1")   # their own address: no country of ours
+        assert "country" not in S._cloud_persona_from_env()
+        monkeypatch.delenv("CLEARCOTE_API_KEY")
+        with pytest.raises(L.Refused, match="API key"):
+            await S._set_place(True, "nl")
+        assert places[0] == []
+    asyncio.run(go())
 
 
 # ── which agent is it ────────────────────────────────────────────────────────

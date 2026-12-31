@@ -38,6 +38,11 @@ _CODE_CHARS = 12                                # ~59 bits, for ten minutes
 _NONCE = re.compile(r"[0-9a-f]{32}\Z")
 _ORIGIN = re.compile(r"chrome-extension://[a-p]{32}\Z")
 _SITE = re.compile(r"(?=.{1,253}\Z)[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})+\Z")
+_COUNTRY = re.compile(r"[a-z]{2}\Z")
+# Accounts people also use to sign in to other sites (the extension's site.js has the same list): never to the cloud.
+_SIGN_IN = {"apple.com", "icloud.com", "facebook.com", "github.com", "linkedin.com", "live.com", "microsoft.com",
+            "microsoftonline.com", "office.com", "twitter.com", "x.com"}
+_GOOGLE = re.compile(r"google\.(com|[a-z]{2}|com?\.[a-z]{2})\Z")
 _SAME_SITE = {"no_restriction": "None", "lax": "Lax", "strict": "Strict"}
 
 
@@ -64,6 +69,10 @@ def new_code() -> str:
 def on_site(host: str, site: str) -> bool:
     host = host.lstrip(".").lower()
     return host == site or host.endswith("." + site)
+
+
+def opens_other_sites(site: str) -> bool:
+    return site in _SIGN_IN or bool(_GOOGLE.match(site))
 
 
 # ── pairings on disk ─────────────────────────────────────────────────────────
@@ -134,7 +143,8 @@ def parse_login(data) -> dict:
             storage[origin] = items
     if not cookies and not storage:
         raise Refused(400, "there is no login to share: this site has no cookies or storage here")
-    return {"site": site, "cookies": cookies, "storage": storage, "shared_at": int(time.time())}
+    return {"site": site, "cookies": cookies, "storage": storage, "shared_at": int(time.time()),
+            "cloud": data.get("cloud") is True}  # where its user agreed to send it
 
 
 # ── the link ─────────────────────────────────────────────────────────────────
@@ -155,11 +165,11 @@ class _Server(ThreadingHTTPServer):
 
 
 class Link:
-    """`info()` describes this server to a paired extension; `share(login)`, `remove(site)` and `window(visible)` do the
-    work. All are called on the link's own threads and may block."""
+    """`info()` describes this server to a paired extension; `share(login)`, `remove(site)`, `window(visible)` and
+    `place(cloud, country)` do the work. All are called on the link's own threads and may block."""
 
-    def __init__(self, info, share, remove, window):
-        self._info, self._share, self._remove, self._window = info, share, remove, window
+    def __init__(self, info, share, remove, window, place=None):
+        self._info, self._share, self._remove, self._window, self._place = info, share, remove, window, place
         self._server: _Server | None = None
         self._mutex = threading.Lock()
         self._nonces: dict[str, tuple[float, str]] = {}   # server nonce -> (made at, what it is for)
@@ -247,7 +257,7 @@ class Link:
             nonce = self._new_nonce("open " + pairing["id"])
             return {"nonce": nonce, "info": info, "proof": sign(key, "server", client, nonce, str(self.port), info)}
         payload = body.get("payload")
-        if path not in ("/v1/share", "/v1/remove", "/v1/window", "/v1/leave", "/v1/disconnect") or not isinstance(payload, str):
+        if path not in ("/v1/share", "/v1/remove", "/v1/window", "/v1/place", "/v1/leave", "/v1/disconnect") or not isinstance(payload, str):
             raise Refused(404, "unknown request")
         proof = sign(key, "client", str(body.get("nonce")), path, payload)
         if not hmac.compare_digest(proof.encode(), str(body.get("proof")).encode()):
@@ -271,6 +281,12 @@ class Link:
             if not isinstance(data, dict) or not isinstance(data.get("visible"), bool):
                 raise Refused(400, "show or hide?")
             return self._window(data["visible"])
+        if path == "/v1/place":
+            country = data.get("country") if isinstance(data, dict) else None
+            if not isinstance(data, dict) or not isinstance(data.get("cloud"), bool) \
+                    or not (country is None or isinstance(country, str) and _COUNTRY.match(country)):
+                raise Refused(400, "this computer or the cloud, and which country?")
+            return self._place(data["cloud"], country)
         return self._remove(str(data.get("site")) if isinstance(data, dict) else "")
 
     @staticmethod
