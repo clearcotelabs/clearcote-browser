@@ -81,6 +81,7 @@ The **persona lives in the environment**, so the tool surface stays clean:
 | `CLEARCOTE_HEADLESS` | `0` for a visible window (default headless) |
 | `CLEARCOTE_BINARY` | path to a specific Clearcote binary (optional) |
 | `CLEARCOTE_CLOUD` | `1` → the shared browser is a **hosted** Clearcote session instead (needs `CLEARCOTE_API_KEY`) |
+| `CLEARCOTE_COUNTRY` | the country a cloud browser goes online from, e.g. `nl`; needed before a login is shared with one (not with `CLEARCOTE_PROXY`) |
 | `CLEARCOTE_API_KEY` | your `cc_live_...` key: cloud mode, and the `run_task` tool |
 
 Hardening knobs: `CLEARCOTE_MCP_TOOL_TIMEOUT` (s), `CLEARCOTE_MCP_RUN_TIMEOUT` (s, `run_task`; default 900), `CLEARCOTE_MCP_WRITE_DIR` (sandbox for file
@@ -115,8 +116,10 @@ login** on a site you are logged in to. The extension is not in the Chrome Web S
 
 - The server keeps the login in memory: it is gone when the server stops, or when you press **Remove**. The browser
   keeps its cookies, encrypted, in a temporary profile on disk, deleted when the browser ends. Should the server be
-  killed, the next one to start deletes that profile. In cloud mode
-  (`CLEARCOTE_CLOUD=1`) it goes to your hosted session; the extension says so before you share.
+  killed, the next one to start deletes that profile.
+- With `CLEARCOTE_API_KEY` set, the user can move the browser to Clearcote cloud from the extension, and back. It starts
+  empty each time: tabs and logins stay behind. A login goes to the cloud only if its user agreed to that for this
+  login; accounts that open other sites (Google and the like) are refused there.
 - The agent acts as you on that site. `get_cookies` hides the login's cookie values and `save_profile` leaves the site
   out, but `evaluate_js` and a client attached through `get_cdp_endpoint` can still read what the browser holds.
 - **Remove** takes the login out of this browser. It does not end the session at the site: log out there for that. A
@@ -146,6 +149,9 @@ and the persona variables above still apply (`CLEARCOTE_BINARY` and `CLEARCOTE_S
 local-only and ignored). The one difference: a cloud session's CDP URL is single-use and the server
 holds it, so `get_cdp_endpoint` has no endpoint to hand out; start your own hosted browser with
 `clearcote.launch(cloud=True)` instead. Needs `clearcote` 0.34 or newer.
+
+With `CLEARCOTE_COUNTRY` (or a country chosen in the extension) the browser goes online from that country, and asks for the
+same address each time a session is started again while this server runs. The address can still change when its connection goes offline.
 
 ```json
 {

@@ -26,6 +26,7 @@ import base64
 import functools
 import json
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -64,7 +65,10 @@ def _env(name: str, default: str | None = None) -> str | None:
 
 
 def _cloud_mode() -> bool:
-    """CLEARCOTE_CLOUD=1|true|yes: the shared browser is a hosted session (the SDK's own rule)."""
+    """Is the shared browser a hosted session? The user's choice in the extension, else CLEARCOTE_CLOUD=1|true|yes (the
+    SDK's own rule)."""
+    if _place is not None:
+        return _place["cloud"]
     return (_env("CLOUD", "") or "").strip().lower() in ("1", "true", "yes")
 
 
@@ -218,9 +222,22 @@ def _cloud_persona_from_env() -> dict:
     if _env("GEOIP", "0") == "1":
         p["geoip"] = True
     p["headless"] = _env("HEADLESS", "1") != "0"
+    if "proxy" not in p and _cloud_country():
+        # One country and one address for as long as this server runs, also for a session that replaces one that
+        # ended: a login that turns up somewhere else looks stolen to its site.
+        p["country"], p["proxy_session"] = _cloud_country(), _address
     return p
 
 
+def _cloud_country() -> str | None:
+    """Where the cloud browser goes online from: the user's choice in the extension, else CLEARCOTE_COUNTRY."""
+    if _place is not None and _place["country"]:
+        return _place["country"]
+    return (_env("COUNTRY", "") or "").strip().lower() or None
+
+
+_place: dict | None = None  # {"cloud", "country"}: the user's choice in the extension for this run; None: the env
+_address = "mcp-" + secrets.token_hex(12)  # the label that keeps a cloud browser on one address
 _browser: ClearcoteBrowser | None = None
 _starting: ClearcoteBrowser | None = None  # a browser whose start() a stop cut short: _lifespan still closes it
 _lock: asyncio.Lock | None = None
@@ -363,6 +380,45 @@ async def _set_window(visible: bool) -> dict:
     return {"visible": visible, "restarted": True, "tabs_not_reloaded": lost}
 
 
+async def _set_place(cloud: bool, country: str | None) -> dict:
+    """Move the browser to Clearcote cloud, or back. Only the extension asks this, never the agent. The new browser
+    starts empty: tabs and logins stay behind, because sharing with one place is no yes to the other."""
+    global _browser, _lock, _place, _closed, _news, _starting
+    if cloud:
+        if not _env("API_KEY"):
+            raise _link.Refused(400, "Clearcote cloud needs your API key: add CLEARCOTE_API_KEY to the MCP server's settings.")
+        if not country and not _env("PROXY"):
+            raise _link.Refused(400, "Choose the country first.")
+    if _lock is None:
+        _lock = asyncio.Lock()
+    async with _lock:
+        wanted = {"cloud": cloud, "country": country if cloud else None}
+        if cloud == _cloud_mode() and (not cloud or country == _cloud_country()):
+            return {"ok": True, "cloud": cloud, "moved": False}
+        old, before, _place = _browser, _place, wanted
+        try:
+            await _launch()
+        except BaseException as exc:  # no credit, a wrong key, a stop: go on where it was, with what it has
+            _place = before
+            if not isinstance(exc, Exception) and _starting is not None:
+                half, _starting = _starting, None
+                await half.close()
+            if isinstance(exc, Exception):
+                raise _link.Refused(502, f"The move did not work, so nothing changed: {str(exc)[:300]}") from None
+            raise
+        _logins.clear()
+        _closed = None
+        if old is not None:
+            try:
+                await old.close()
+            except Exception:
+                pass
+        where = "Clearcote cloud" if cloud else "their own computer"
+        _news = (f"The user moved this browser to {where}. It started empty: its tabs are closed and the logins they shared "
+                 "are gone. Ask them to share a login again if the task needs it.")
+    return {"ok": True, "cloud": cloud, "moved": True}
+
+
 # ── logins shared by the browser extension (see _link.py) ────────────────────
 _logins: dict[str, dict] = {}  # site -> login. Memory only: gone when this server stops
 _link_loop: asyncio.AbstractEventLoop | None = None
@@ -415,6 +471,7 @@ def _link_info() -> dict:
     host = urlsplit(page).hostname if page.startswith(("http://", "https://")) else None
     return {"label": name or app or "MCP server", "app": app, "page": host or "",
             "started_at": int(_started_at), "used_at": int(_used_at) if _used_at else None, "cloud": _cloud_mode(), "logins": _login_rows(),
+            "cloud_ready": bool(_env("API_KEY")), "own_proxy": bool(_env("PROXY")), "country": _cloud_country(),
             "visible": _is_visible() and _browser is not None and _browser.is_healthy()}
 
 
@@ -433,6 +490,14 @@ async def _take_login(login: dict) -> dict:
     if _lock is None:
         _lock = asyncio.Lock()
     async with _lock:
+        agreed = login.get("cloud", False)  # not said: no yes to the cloud
+        if agreed != _cloud_mode():
+            raise _link.Refused(409, "This agent has moved since you opened this window. Look at it again, then share.")
+        if agreed:
+            if _link.opens_other_sites(login["site"]):
+                raise _link.Refused(403, "A login that opens other sites too cannot go to the cloud.")
+            if not _cloud_country() and not _env("PROXY"):
+                raise _link.Refused(400, "Choose the country for the cloud first.")
         live = _browser if _browser is not None and _browser.is_healthy() else None
         done = await live.add_login(login) if live else {}
         _logins[login["site"]] = login
@@ -452,7 +517,8 @@ async def _drop_login(site: str) -> dict:
 
 
 _extension = _link.Link(_link_info, lambda login: _on_loop(_take_login(login)), lambda site: _on_loop(_drop_login(site)),
-                        lambda visible: _on_loop(_set_window(visible), _WINDOW_SECONDS))
+                        lambda visible: _on_loop(_set_window(visible), _WINDOW_SECONDS),
+                        lambda cloud, country: _on_loop(_set_place(cloud, country), _WINDOW_SECONDS))
 
 
 # The longest a stopping server waits for its browser to close, a launch under way included. Not raised to cover
