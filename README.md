@@ -22,6 +22,8 @@
 
 </div>
 
+<img src="docs/assets/how-it-helps.gif" alt="Settings patched on from outside can contradict each other: scripts, headers and connection each name another computer. Clearcote sets them inside the engine, so they agree, and the same seed gives the same computer at every launch." width="100%" />
+
 Clearcote is an open-source Chromium with its fingerprint controls compiled into the C++ engine. Each
 browser presents one coherent machine: the JavaScript surface, the HTTP headers and the TLS handshake
 all come from the same real Chromium, so they agree with each other. You drive it with the Playwright
