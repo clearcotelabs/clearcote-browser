@@ -92,4 +92,4 @@ async def test_cloud_mode_is_refused(server, monkeypatch):
 async def test_an_older_sdk_says_what_to_install(server, monkeypatch):
     monkeypatch.delattr(clearcote, "solve_challenge_async")
     answer = await S._safe(S.solve_challenge)()
-    assert answer["status"] == "error" and "newer clearcote" in answer["error"]
+    assert answer["status"] == "error" and "0.85 or newer" in answer["error"]

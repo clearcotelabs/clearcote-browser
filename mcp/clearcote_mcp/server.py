@@ -789,7 +789,7 @@ async def solve_challenge() -> dict:
     try:
         from clearcote import solve_challenge_async
     except ImportError:
-        raise RuntimeError("solve_challenge needs a newer clearcote: pip install -U clearcote") from None
+        raise RuntimeError("solve_challenge needs clearcote 0.85 or newer: pip install -U clearcote") from None
     b = await _b()
     if b.cloud:
         raise ValueError("solve_challenge is not available in cloud mode")
