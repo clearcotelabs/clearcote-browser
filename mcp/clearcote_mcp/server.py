@@ -42,7 +42,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 
-from . import _agent, _egress, _link, _untrusted
+from . import _agent, _egress, _facade, _link, _untrusted
 from ._facade import ClearcoteBrowser
 
 # ── tool annotations ─────────────────────────────────────────────────────────
@@ -73,12 +73,15 @@ def _safe(fn, timeout: float | None = None):
     """Per-tool wall-clock timeout + structured error, so a bad/slow call never wedges the server."""
     @functools.wraps(fn)
     async def wrap(*args, **kwargs):
-        global _used_at
+        global _used_at, _news
         _used_at = time.time()
         _hear_client_1x()
         limit = _TOOL_TIMEOUT if timeout is None else timeout
         try:
-            return await asyncio.wait_for(fn(*args, **kwargs), timeout=limit)
+            answer = await asyncio.wait_for(fn(*args, **kwargs), timeout=limit)
+            if _news and isinstance(answer, dict):
+                answer, _news = {**answer, "browser_restarted": _news}, None
+            return answer
         except asyncio.TimeoutError:
             return {"status": "error",
                     "error": f"tool timed out after {limit:.0f}s "
@@ -221,6 +224,9 @@ def _cloud_persona_from_env() -> dict:
 _browser: ClearcoteBrowser | None = None
 _starting: ClearcoteBrowser | None = None  # a browser whose start() a stop cut short: _lifespan still closes it
 _lock: asyncio.Lock | None = None
+_closed: dict | None = None  # the tabs of a browser that ended by itself, until the next one has them
+_news: str | None = None     # what the agent has to know about that, with its next answer
+_reaping: set = set()        # tasks that clean up after such a browser
 _visible: bool | None = None  # show_browser's choice for this run; None: CLEARCOTE_HEADLESS decides
 
 
@@ -234,6 +240,7 @@ async def _launch() -> ClearcoteBrowser:
     cloud = _cloud_mode()
     persona = _cloud_persona_from_env() if cloud else {**_persona_from_env(), "headless": not _is_visible()}
     inst = ClearcoteBrowser(persona, cloud=cloud, guard=not _egress.private_allowed())
+    inst.on_gone = _on_gone
     _starting = inst
     try:
         await inst.start()
@@ -255,6 +262,49 @@ async def _add_logins(browser: ClearcoteBrowser) -> None:
             pass
 
 
+def _on_gone(browser: ClearcoteBrowser) -> None:
+    """The browser ended by itself, often because the user closed its window. Clean up now, not at the next call: its
+    profile on disk holds the logins it had."""
+    async def reap():
+        global _lock
+        if _lock is None:
+            _lock = asyncio.Lock()
+        async with _lock:
+            if browser is _browser and not browser.is_healthy():
+                await _put_away()
+    task = asyncio.get_running_loop().create_task(reap())
+    _reaping.add(task)
+    task.add_done_callback(_reaping.discard)
+
+
+async def _put_away() -> None:
+    """Close a browser that ended by itself, which deletes its profile. The caller holds _lock."""
+    global _browser, _closed
+    old = _browser
+    _closed = getattr(old, "last_tabs", None) or {"tabs": [], "current": None}
+    try:
+        await old.close()
+    except Exception:
+        pass
+    _browser = None
+
+
+async def _go_on(browser: ClearcoteBrowser) -> int:
+    """Give a new browser the shared logins and, after one that ended by itself, that one's tabs. Returns how many tabs
+    did not load again. The caller holds _lock."""
+    global _closed, _news
+    await _add_logins(browser)
+    if _closed is None:
+        return 0
+    state, _closed = _closed, None
+    if not state["tabs"]:
+        return 0
+    lost = await browser.restore({"cookies": [], "storage": {}, **state})
+    _news = ("The browser had closed, perhaps because the user closed its window, and was started again. Its tabs were "
+             "loaded again and shared logins are back; text typed in forms and any other login are lost.")
+    return lost
+
+
 async def _b() -> ClearcoteBrowser:
     """Shared stealth browser; started on first use, rebuilt if it dies. Concurrency-safe."""
     global _browser, _lock
@@ -262,13 +312,9 @@ async def _b() -> ClearcoteBrowser:
         _lock = asyncio.Lock()
     async with _lock:
         if _browser is not None and not _browser.is_healthy():
-            try:
-                await _browser.close()
-            except Exception:
-                pass
-            _browser = None
+            await _put_away()
         if _browser is None:
-            await _add_logins(await _launch())  # shared before this browser started, or with the one it replaces
+            await _go_on(await _launch())  # logins shared before this browser started, or with the one it replaces
     return _browser
 
 
@@ -280,7 +326,9 @@ async def _set_window(visible: bool) -> dict:
     if _lock is None:
         _lock = asyncio.Lock()
     async with _lock:
-        old = _browser if _browser is not None and _browser.is_healthy() else None
+        if _browser is not None and not _browser.is_healthy():
+            await _put_away()
+        old = _browser
         if old and _is_visible() == visible:
             if visible:
                 await old.to_front()
@@ -302,8 +350,7 @@ async def _set_window(visible: bool) -> dict:
             failed, _visible = exc, before
             new = await _launch()
         if state is None:
-            await _add_logins(new)
-            lost = 0
+            lost = await _go_on(new)
         else:
             lost = await new.restore(state)
         if failed:
@@ -431,7 +478,7 @@ async def _lifespan(_server):
     closed, a stop signal, an error), the browser is closed on the way out: its process, its profile, the licence seat,
     and Playwright's folder in temp (all but that folder after a Ctrl+Break on Windows, which also ends Playwright's
     driver at once)."""
-    global _browser, _starting, _link_loop
+    global _browser, _starting, _link_loop, _closed, _news
     _closed_on_stop.clear()
     _link_loop = asyncio.get_running_loop()
     warm = None
@@ -441,7 +488,9 @@ async def _lifespan(_server):
                 _extension.open()
             except RuntimeError as exc:
                 print(f"[clearcote-mcp] {exc}", file=sys.stderr)
-        if _env("MCP_PREWARM", "1") != "0":
+        threading.Thread(target=_facade.sweep_leftovers, name="clearcote-sweep", daemon=True).start()
+        # Not a visible one: every chat would open an empty window, before it has any use for a browser.
+        if _env("MCP_PREWARM", "0" if _is_visible() and not _cloud_mode() else "1") != "0":
             # Not awaited: an app that gives a server 10 s to answer (Codex) must not wait for a browser, least of all
             # for its first download. A tool called meanwhile waits for this same start.
             warm = asyncio.create_task(_prewarm())
@@ -454,6 +503,7 @@ async def _lifespan(_server):
         with anyio.move_on_after(_CLOSE_SECONDS, shield=True):
             await asyncio.to_thread(_extension.close)
             _logins.clear()
+            _closed = _news = None
             lock = _lock or asyncio.Lock()
             async with lock:
                 browsers = [b for b in (_browser, _starting) if b is not None]

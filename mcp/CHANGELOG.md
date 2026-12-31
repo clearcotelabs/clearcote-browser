@@ -1,5 +1,14 @@
 # clearcote-mcp changelog
 
+## 0.4.1
+
+- A browser that ends by itself (its window was closed, a crash) is cleaned up at once: its temporary profile, which holds
+  the cookies of shared logins, no longer stays on disk. A profile left by a killed server is deleted at the next start.
+- The next call after that opens the same tabs again, and its answer says so in `browser_restarted`. Before, the agent
+  found an empty tab without a word.
+- Closing the current tab by hand no longer breaks the next call.
+- `CLEARCOTE_HEADLESS=0` no longer opens an empty window for every chat that starts: the window opens at the first call.
+
 ## 0.4.0
 
 ### Logins shared by the browser extension

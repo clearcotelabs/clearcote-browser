@@ -20,7 +20,12 @@ import asyncio
 import base64
 import concurrent.futures
 import json
+import glob
 import os
+import shutil
+import socket
+import sys
+import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
@@ -120,6 +125,49 @@ def cloud_launch():
     return launch
 
 
+# ── what a browser leaves on disk ────────────────────────────────────────────
+# serve() runs the browser on a temporary profile, which holds its cookies (encrypted), shared logins included. It goes
+# when the browser is closed; one whose server was killed stays. The mark says that profile was this server's to delete.
+_MARK = "clearcote-mcp-profile"
+
+
+def _mark_profile(folder: str | None) -> None:
+    if folder and os.path.basename(folder).startswith("clearcote-serve-"):
+        try:
+            with open(os.path.join(folder, _MARK), "w", encoding="utf-8") as fh:
+                fh.write("Made by clearcote-mcp: deleted at its next start if no browser runs on it.\n")
+        except OSError:
+            pass
+
+
+def _in_use(folder: str) -> bool:
+    """Whether a browser runs on this profile, by the lock Chromium keeps there. In doubt: yes."""
+    try:
+        if sys.platform == "win32":
+            os.remove(os.path.join(folder, "lockfile"))  # refused while the browser that holds it runs
+            return False
+        host, pid = os.readlink(os.path.join(folder, "SingletonLock")).rsplit("-", 1)
+        if host != socket.gethostname():
+            return True
+        os.kill(int(pid), 0)
+        return True
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except (OSError, ValueError):
+        return True
+
+
+def sweep_leftovers() -> int:
+    """Delete the profiles earlier servers left behind. Returns how many went."""
+    gone = 0
+    for folder in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), "clearcote-serve-*")):
+        if os.path.islink(folder) or not os.path.isfile(os.path.join(folder, _MARK)) or _in_use(folder):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        gone += not os.path.exists(folder)
+    return gone
+
+
 class ClearcoteBrowser:
     """One shared, stealth clearcote browser + its Playwright attachment."""
 
@@ -133,6 +181,9 @@ class ClearcoteBrowser:
         self._browser = None      # playwright Browser (over CDP)
         self._ctx = None          # BrowserContext
         self._page = None         # current page
+        self.on_gone = None       # called with this browser when it ends by itself (its window was closed, a crash)
+        self.last_tabs: dict = {"tabs": [], "current": None}  # as snapshot() has them, for the browser after this one
+        self._closing = False
         self._sweeps: dict[str, asyncio.Task] = {}  # site -> the watch for late cookies after its login was removed
 
     @property
@@ -156,6 +207,7 @@ class ClearcoteBrowser:
                 self._page = self._ctx.pages[0] if self._ctx.pages else await self._ctx.new_page()
                 if self._guard:
                     await _egress.guard_context(self._ctx)
+                self._watch_tabs()
             except BaseException:
                 # the caller never gets this instance, so nobody else would end the (billed) session
                 await self.close()
@@ -168,12 +220,41 @@ class ClearcoteBrowser:
         self._launching = _in_thread(lambda: clearcote.serve(quiet=True, **self._persona))
         self._srv = await asyncio.wrap_future(self._launching)
         self._launching = None
+        _mark_profile(getattr(self._srv, "user_data_dir", None))
         self._pw = await async_playwright().start()
         self._browser = await self._pw.chromium.connect_over_cdp(self._srv.cdp_url)
         self._ctx = self._browser.contexts[0] if self._browser.contexts else await self._browser.new_context()
         self._page = self._ctx.pages[0] if self._ctx.pages else await self._ctx.new_page()
         if self._guard:
             await _egress.guard_context(self._ctx)
+        self._watch_tabs()
+        self._browser.on("disconnected", lambda *_: self._ended())
+
+    def _ended(self) -> None:
+        if not self._closing and self.on_gone:
+            self.on_gone(self)
+
+    def _watch_tabs(self) -> None:
+        """Keep last_tabs right, also for what the user does in the window."""
+        def watch(page):
+            page.on("framenavigated", lambda frame: self._note_tabs() if frame == page.main_frame else None)
+            page.on("close", closed)
+
+        def closed(page):
+            if page is self._page and not self._closing and self._ctx and self._ctx.pages:
+                self._page = self._ctx.pages[-1]  # the user closed the current tab: go on in another
+            # Later: a window that closes takes its tabs one by one, and those are the ones to remember.
+            asyncio.get_running_loop().call_later(2, self._note_tabs)
+        for page in self._ctx.pages:
+            watch(page)
+        self._ctx.on("page", watch)
+
+    def _note_tabs(self) -> None:
+        if self._closing or not self._ctx or not self.is_healthy():
+            return
+        pages = [p for p in self._ctx.pages if p.url.startswith(("http://", "https://"))]
+        self.last_tabs = {"tabs": [p.url for p in pages],
+                          "current": pages.index(self._page) if self._page in pages else None}
 
     async def http_status(self, page) -> int | None:
         """HTTP status of the document the page shows now, as the browser recorded it for that document: a page
@@ -224,6 +305,8 @@ class ClearcoteBrowser:
 
     def is_healthy(self) -> bool:
         try:
+            if self._ctx is not None and not self._ctx.pages:
+                return False  # its last tab was closed: a window on its way out
             if self._cloud:
                 return bool(self._browser and self._browser.is_connected())
             return bool(self._srv and self._srv.is_alive() and self._browser and self._browser.is_connected())
@@ -231,6 +314,7 @@ class ClearcoteBrowser:
             return False
 
     async def close(self):
+        self._closing = True
         for site in list(self._sweeps):
             self._stop_sweep(site)
         if self._launching is not None and self._srv is None:
@@ -396,9 +480,10 @@ class ClearcoteBrowser:
         if not (0 <= index < len(pages)):
             raise ValueError("tab index %d out of range (0..%d)" % (index, len(pages) - 1))
         target = pages[index]
+        if target is self._page:  # first, as a window ends with its last tab
+            others = [p for p in pages if p is not target]
+            self._page = others[-1] if others else await self._ctx.new_page()
         await target.close()
-        if target is self._page:
-            self._page = self._ctx.pages[-1] if self._ctx.pages else await self._ctx.new_page()
         return {"status": "ok", "closed": index}
 
     async def save_profile(self, path: str, without: tuple[str, ...] = ()) -> dict:
