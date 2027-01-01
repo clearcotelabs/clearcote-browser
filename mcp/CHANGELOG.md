@@ -1,5 +1,15 @@
 # clearcote-mcp changelog
 
+## 0.7.0
+
+- The tools now move the mouse along a path and type key by key, as a person does, in every local browser this server
+  starts: hidden or in a window, after `show_browser`, after a restart, in new tabs and popups, and with a shared login.
+  A click or a short field takes a few seconds; text over 200 characters is pasted. `CLEARCOTE_HUMANIZE=0` turns it off.
+  Cloud mode is unchanged.
+- The MCP registry entry gave `CLEARCOTE_GEOIP` the default `0`, which switches off the matching of timezone, language
+  and location to the IP. It has no default now, so the matching is on, as in every other install.
+- Needs `clearcote` 0.66 or newer.
+
 ## 0.6.0
 
 - `solve_challenge` (optional, off by default): hands the current page to a challenge solver package that you installed and

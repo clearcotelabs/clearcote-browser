@@ -82,8 +82,8 @@ srv.close()
 
 - **Do NOT** add `puppeteer-stealth`, `undetected-chromedriver`, or any JS fingerprint patching — the spoofing is in the engine's C++; JS patches self-reveal and undo it.
 - **Do NOT** pass `--user-agent` / `--enable-automation` or set a custom UA over CDP — it desyncs UA vs UA-CH. Set the persona via env instead.
-- Keep `timezone` / `accept_language` coherent with your proxy's geography (use `CLEARCOTE_GEOIP=1`).
-- Clearcote hardens the **browser fingerprint**. **IP reputation and behavior are still yours** — a residential/mobile proxy and human-like pacing matter as much as the fingerprint.
+- Keep `timezone` / `accept_language` coherent with your proxy's geography (they follow its exit IP by default; `CLEARCOTE_GEOIP=1` refuses to start when that fails).
+- Clearcote hardens the **browser fingerprint**. **IP reputation and behavior are still yours** — a residential/mobile proxy and human-like pacing (the MCP tools move the mouse and type like a person by default) matter as much as the fingerprint.
 
 ## Stealth, verified
 

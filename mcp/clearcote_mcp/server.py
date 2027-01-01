@@ -251,12 +251,18 @@ def _is_visible() -> bool:
     return _env("HEADLESS", "1") == "0" if _visible is None else _visible
 
 
+def _humanized() -> bool:
+    """Human-like mouse and typing in the local browser: on unless CLEARCOTE_HUMANIZE=0|false|no|off."""
+    return (_env("HUMANIZE", "") or "").strip().lower() not in ("0", "false", "no", "off")
+
+
 async def _launch() -> ClearcoteBrowser:
     """Start a browser and make it the shared one. The caller holds _lock."""
     global _browser, _starting
     cloud = _cloud_mode()
     persona = _cloud_persona_from_env() if cloud else {**_persona_from_env(), "headless": not _is_visible()}
-    inst = ClearcoteBrowser(persona, cloud=cloud, guard=not _egress.private_allowed())
+    inst = ClearcoteBrowser(persona, cloud=cloud, guard=not _egress.private_allowed(),
+                            humanize=not cloud and _humanized())
     inst.on_gone = _on_gone
     _starting = inst
     try:
