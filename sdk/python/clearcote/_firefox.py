@@ -206,7 +206,9 @@ def connection_config(opts, proxy, quiet):
     # the preference below keeps WebRTC from sending anything around it, and pages get no address at all.
     if asked_ip:
         config["webrtc:ipv6" if ":" in asked_ip else "webrtc:ipv4"] = asked_ip
-    prefs = {"media.peerconnection.ice.proxy_only_if_behind_proxy": True} if proxy else {}
+    # Not proxy_only_if_behind_proxy: that looks at the page's own address, and an empty frame a site makes has none, so
+    # WebRTC in it told the site the real address.
+    prefs = {"media.peerconnection.ice.proxy_only": True} if proxy else {}
     # The position goes to the pages through Playwright, not through the browser's own setting: that one answers every
     # site without the permission question, and starts Windows' location service, which then asks the user.
     return config, prefs, f"{language}-{region}", split_location(fp["location"]) if fp["location"] else None

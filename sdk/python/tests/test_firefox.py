@@ -329,12 +329,12 @@ def test_behind_a_proxy_its_region_is_used_and_webrtc_stays_behind_it(site, monk
     config = config_of(plan)
     assert (config["timezone"], config["locale:region"]) == ("Europe/Paris", "FR")
     assert not any(k.startswith("webrtc") for k in config)
-    assert plan.options["firefox_user_prefs"]["media.peerconnection.ice.proxy_only_if_behind_proxy"] is True
+    assert plan.options["firefox_user_prefs"]["media.peerconnection.ice.proxy_only"] is True
     assert plan.options["proxy"] == {"server": "http://h:8080", "username": "u", "password": "p@"}
     # the caller cannot switch that protection off by accident
     plan = fx.prepare({**site.base, "proxy": "http://h:1", "firefox_user_prefs": {
-        "media.peerconnection.ice.proxy_only_if_behind_proxy": False, "a": 1}})
-    assert plan.options["firefox_user_prefs"]["media.peerconnection.ice.proxy_only_if_behind_proxy"] is True
+        "media.peerconnection.ice.proxy_only": False, "a": 1}})
+    assert plan.options["firefox_user_prefs"]["media.peerconnection.ice.proxy_only"] is True
     assert plan.options["firefox_user_prefs"]["a"] == 1
 
 
