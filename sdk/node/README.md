@@ -429,6 +429,52 @@ const context = await launchPersistentContext("./profile-7423", {
 });
 ```
 
+### The Firefox-based browser (`browser: "firefox"`)
+
+Clearcote has a second browser, built on Firefox. Same package, same Playwright code:
+
+> **Private test.** It only starts with a licence key that Clearcote has enabled for it. Other keys, Pro included, are refused.
+
+```ts
+import { launch } from "clearcote";
+
+const browser = await launch({
+  browser: "firefox",
+  fingerprint: "user-7423",             // same seed -> same machine every launch
+  proxy: { server: "http://host:8080", username: "u", password: "p" },   // time zone, language and location follow it
+});
+const page = await browser.newPage();
+await page.goto("https://example.com");
+await browser.close();
+```
+
+It needs an enabled key (`CLEARCOTE_LICENSE_KEY`, `licenseKey` or `clearcote login`), **Windows x64** and Playwright
+1.49 or newer. The first launch downloads the browser (about 134 MB) and checks its signature. Each browser uses one of your
+licence's slots, as with Chrome. Chrome stays the default, so scripts without `browser` do not change.
+
+A profile that keeps its cookies, logins and fingerprint:
+
+```ts
+import { launchPersistentContext } from "clearcote";
+
+const context = await launchPersistentContext("./firefox-7423", { browser: "firefox" });
+```
+
+The folder remembers its fingerprint, so leave `fingerprint` out when you open it again. A Chrome profile folder cannot
+be opened with Firefox, or the other way round.
+
+| | With `browser: "firefox"` |
+|---|---|
+| Works | `fingerprint`, `gpuVendor` (`nvidia`, `amd`, `intel`), `timezone`, `acceptLanguage` (with a region: `"de-DE"`), `location`, `geoip`, `proxy`, `webrtcIp` (without a proxy), `humanize: true`, `headless`, `version`, and Playwright's `firefoxUserPrefs`, `env`, `timeout`, `slowMo` |
+| Only Windows | `platform: "windows"` is the only platform it presents |
+| Mouse only | `humanize: true` moves the mouse like a person; the detailed options are for Chrome |
+| Not available | `args` and other Chrome switches, Widevine, CDP (`serve()`), Docker, the cloud, captured fingerprints, a SOCKS proxy with a login, one proxy per context |
+
+An option it cannot honour throws an error that names the option; nothing is ignored silently. If the fingerprint service
+does not answer, the launch stops instead of showing this computer's own values. Behind a proxy WebRTC gives no address.
+
+Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla.
+
 ### Save proxy traffic on fresh profiles (`httpCacheDir`)
 
 A fresh profile starts with an empty cache, so every run downloads the site's scripts and styles again through

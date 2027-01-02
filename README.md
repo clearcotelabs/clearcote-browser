@@ -228,6 +228,24 @@ await browser.CloseAsync();
 Anything else is passed straight to Playwright (`headless`, `args`, `timeout`, …). Full lists:
 [Python](sdk/python/README.md#fingerprint-options) · [Node](sdk/node/README.md#fingerprint-options) · [.NET](sdk/dotnet).
 
+### The Firefox-based browser
+
+Clearcote also has a browser built on Firefox, for sites that treat the two browser families differently. Add one option;
+everything else stays the same Playwright code. It is in a **private test**: it only starts with a licence key that
+Clearcote has enabled for it, and other keys, Pro included, are refused.
+
+```python
+browser = launch(browser="firefox", fingerprint="user-7423")
+```
+
+```javascript
+const browser = await launch({ browser: "firefox", fingerprint: "user-7423" });
+```
+
+Windows x64, Python and Node.js for now. What it supports and what it does not:
+[Python](sdk/python/README.md#the-firefox-based-browser-browserfirefox) · [Node](sdk/node/README.md#the-firefox-based-browser-browser-firefox).
+Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla.
+
 ### Using a plain binary instead of the SDK
 
 Download a signed build from [Releases](https://github.com/clearcotelabs/clearcote-browser/releases), unzip it,

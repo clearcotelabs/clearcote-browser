@@ -186,13 +186,20 @@ def verify_install(browser_dir, base=None, full=None, integrity=None):
     Always checks CRITICAL_FILES (a few stats). When ``base`` holds a manifest written at install
     time, also checks every recorded file's exact size — once per process per tree by default,
     since a full tree is ~700 files; pass ``full=True`` to force it."""
-    problems = _check_names(browser_dir, _critical_names())
+    hashes = (integrity or {}).get("hashes")  # not a Chrome build: these files, by hash, instead of Chrome's list
+    problems = [] if hashes else _check_names(browser_dir, _critical_names())
+    if problems:
+        return problems
+    for name, want in (hashes or {}).items():
+        path = _find(browser_dir, name)
+        if not path or _sha256_file(path).lower() != want.lower():
+            problems.append(f"{name} — " + ("SHA-256 mismatch" if path else "missing"))
     if problems:
         return problems
 
     # Protected-code hashes are deliberately never memoised. The manifest catches damaged files;
     # these authoritative release hashes catch same-size edits before every managed launch.
-    if integrity and integrity.get("binary_sha256"):
+    if integrity and integrity.get("binary_sha256") and not hashes:
         binary = _find(browser_dir, integrity["binary"])
         if not binary:
             problems.append(f'{integrity["binary"]} — missing')
@@ -312,6 +319,7 @@ def _launch_integrity(rel):
         "binary": rel.get("binary", "chrome.exe"),
         "binary_sha256": rel["exe_sha256"],
         "chrome_dll_sha256": rel.get("chrome_dll_sha256"),
+        **({"hashes": rel["binaries"]} if rel.get("binaries") else {}),
     }
 
 
