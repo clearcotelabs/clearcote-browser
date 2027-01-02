@@ -617,9 +617,7 @@ context = launch_persistent_context(
 
 ### The Firefox-based browser (`browser="firefox"`)
 
-Clearcote has a second browser, built on Firefox. Same package, same Playwright code:
-
-> **Private test.** It only starts with a licence key that Clearcote has enabled for it. Other keys, Pro included, are refused.
+Clearcote Pro includes a second browser, built on Firefox. Same package, same licence key, same Playwright code:
 
 ```python
 from clearcote import launch
@@ -634,7 +632,7 @@ page.goto("https://example.com")
 browser.close()
 ```
 
-It needs an enabled key (`CLEARCOTE_LICENSE_KEY`, `license_key=` or `clearcote login`), **Windows x64** and Playwright
+It needs a **Pro** key (`CLEARCOTE_LICENSE_KEY`, `license_key=` or `clearcote login`), **Windows x64** and Playwright
 1.49 or newer. The first launch downloads the browser (about 134 MB) and checks its signature. Each browser uses one of your
 licence's slots, as with Chrome. Chrome stays the default, so scripts without `browser=` do not change.
 
@@ -1206,6 +1204,7 @@ behavioural realism that needs recorded data. **It is free for one browser at a 
 | **WebRTC host-candidate concealment** (`.local` names) | — | ✅ | ✅ |
 | **Request-header hygiene** on revalidation | — | ✅ | ✅ |
 | Floating-concurrency licensing + run-token gate | — | 1 browser | ✅ up to 250 |
+| Firefox-based browser (Windows) | — | — | ✅ |
 | Email support from the owner | — | — | ✅ |
 
 The mouse tier is decided **at runtime** from a signed claim in the run-token — same SDK call,

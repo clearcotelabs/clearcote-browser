@@ -187,10 +187,10 @@ def test_a_proxy_firefox_cannot_use_is_refused(site, proxy, why):
 
 
 def test_other_systems_no_key_and_an_old_playwright(site, monkeypatch):
-    with pytest.raises(LicenseError, match="private test"):
+    with pytest.raises(LicenseError, match="Pro"):
         fx.prepare({**site.base, "license_key": None})
     monkeypatch.setenv("CLEARCOTE_LICENSE_KEY", KEY)
-    with pytest.raises(LicenseError, match="private test"):
+    with pytest.raises(LicenseError, match="Pro"):
         fx.prepare({**site.base, "license_key": None, "license_fallback": False})
     monkeypatch.setattr(fx.sys, "platform", "linux")
     with pytest.raises(RuntimeError, match="Windows"):

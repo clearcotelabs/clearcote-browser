@@ -24,7 +24,7 @@ Command line (SDK 0.46.0, Python and Node): `clearcote install`, `clearcote info
 
 ## Tiers
 - Open source: no account, reproducible from public source, full engine-level fingerprint control.
-- Firefox-based browser (private test, only with a key Clearcote has enabled; Windows x64, Python and Node SDK): `launch(browser="firefox")`. Same package and key; no CDP, Docker, cloud or Widevine. Based on Mozilla Firefox; Clearcote is not affiliated with Mozilla.
+- Firefox-based browser (Pro, Windows x64, Python and Node SDK): `launch(browser="firefox")`. Same package and key; no CDP, Docker, cloud or Widevine. Based on Mozilla Firefox; Clearcote is not affiliated with Mozilla.
 - Free key: the licensed build — newest Chromium, private stealth patches, profile library — free for ONE browser at a time, always on the latest build. Sign in at https://clearcotelabs.com and claim a key under Licenses with a GitHub account at least 30 days old, a card check (never charged) or a company Google account; it renews every 30 days. Needs SDK 0.55.0+.
 - Personal ($15/month): the same licensed build for up to 15 browsers at once, with older builds and version pinning. Needs SDK 0.55.0+.
 - Pro ($49/month): the same licensed build, plus older builds and version pinning, recorded human motion for clicks at a position, with up to 250 browsers at once (more on request; subscriptions started before 26 September 2026 keep their previous uncapped terms), plus email support from the owner.

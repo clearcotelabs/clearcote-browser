@@ -1521,7 +1521,7 @@ def _drop_cloud_credentials(kwargs):
 def launch(cloud=None, **kwargs):
     """Launch Clearcote and return a Playwright browser handle backed by a REAL Chrome profile.
 
-    FIREFOX. ``browser="firefox"`` starts the Firefox-based build instead (private test, Windows x64) and returns
+    FIREFOX. ``browser="firefox"`` starts the Firefox-based build instead (Pro licences, Windows x64) and returns
     an ordinary Playwright Firefox ``Browser``. It takes ``fingerprint``, ``gpu_vendor``, ``timezone``,
     ``accept_language``, ``location``, ``webrtc_ip``, ``geoip``, ``proxy``, ``headless``, ``version`` and the licence
     options, and ``humanize=True`` (the mouse only: typing is Playwright's own). Every other option of this function
