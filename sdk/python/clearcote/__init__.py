@@ -45,6 +45,7 @@ from . import _persona  # r51+: server-side personas (the signed persona token)
 from ._persona import PersonaServiceError
 from ._clockcheck import ClockSkewError
 from . import _personaenv
+from . import _firefox  # launch(browser="firefox")
 from ._geometry import (apply_headless_geometry, caller_sized_the_window, engine_places_persona_window,
                         place_window)
 from ._colorscheme import (default_color_scheme, engine_decides_color_scheme,
@@ -1520,6 +1521,12 @@ def _drop_cloud_credentials(kwargs):
 def launch(cloud=None, **kwargs):
     """Launch Clearcote and return a Playwright browser handle backed by a REAL Chrome profile.
 
+    FIREFOX. ``browser="firefox"`` starts the Firefox-based build instead (Pro licences, Windows x64) and returns
+    an ordinary Playwright Firefox ``Browser``. It takes ``fingerprint``, ``gpu_vendor``, ``timezone``,
+    ``accept_language``, ``location``, ``webrtc_ip``, ``geoip``, ``proxy``, ``headless``, ``version`` and the licence
+    options, and ``humanize=True`` (the mouse only: typing is Playwright's own). Every other option of this function
+    raises ValueError there. The default, and ``browser="chrome"``, is the Chromium build described below.
+
     LOCAL OR CLOUD. ``cloud=True`` runs the browser on Clearcote's servers instead and returns the
     same Playwright ``Browser``, connected over CDP, with ``humanize`` applied here exactly as for a
     local browser. ``cloud=None`` (the default) follows ``CLEARCOTE_CLOUD=1|true|yes``. The API key
@@ -1583,8 +1590,13 @@ def launch(cloud=None, **kwargs):
     ``launch_persistent_context`` there. Local launches only (``cloud`` and ``docker`` refuse it); combining it
     with your own ``--disk-cache-dir`` in ``args`` raises TypeError.
     """
+    firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
+        if firefox:
+            raise ValueError(_firefox.NO_CLOUD)
         return launch_cloud(cloud, kwargs)
+    if firefox:
+        return _firefox.launch(kwargs)
     _drop_cloud_credentials(kwargs)
     docker, docker_image = kwargs.pop("docker", None), kwargs.pop("docker_image", None)
     if docker_requested(docker, kwargs):  # an Intel Mac (no native macOS build): the Docker image
@@ -1698,6 +1710,7 @@ def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
     session that loads the cloud profile ``name`` and saves it back when the context closes (which
     also ends the session). A cloud browser has no local directory, so ``user_data_dir`` with
     ``cloud=True`` raises ValueError pointing at ``profile=``."""
+    _firefox.refuse_firefox(kwargs, "launch_persistent_context()")
     if cloud_requested(cloud):
         return launch_cloud(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:

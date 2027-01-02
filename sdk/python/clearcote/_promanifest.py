@@ -64,12 +64,12 @@ def _same_number(a, b):
             and not isinstance(a, bool) and not isinstance(b, bool) and a == b)
 
 
-def verify_pro_manifest(meta, platform, want_revision=None, want_version=None):
+def verify_pro_manifest(meta, platform, want_revision=None, want_version=None, product=PRODUCT):
     """Check a Pro download answer against its signed release manifest and return the manifest's payload.
 
     ``meta`` is the answer of ``GET /api/v1/download/pro``, ``platform`` the platform asked for ("windows",
     "linux" or "macos"), ``want_revision`` / ``want_version`` a revision ("r68") or version the caller
-    pinned. Raises ProManifestError, with the reason code of the first check that fails. The checks run in
+    pinned, ``product`` what the build is. Raises ProManifestError, with the reason code of the first check that fails. The checks run in
     the order of the spec; nothing from the payload except ``key`` is used before the signature verified."""
     if not isinstance(meta, dict):
         raise ProManifestError("missing", "there is no download answer to check")
@@ -116,9 +116,9 @@ def verify_pro_manifest(meta, platform, want_revision=None, want_version=None):
     if isinstance(version_field, bool) or version_field != 1:
         raise ProManifestError("malformed", f"manifest format {_shown(version_field)} is not one this SDK reads")
     # 6. product
-    if payload.get("product") != PRODUCT:
+    if payload.get("product") != product:
         raise ProManifestError("product", f"the manifest is for product {_shown(payload.get('product'))}, "
-                                          f"not {PRODUCT}")
+                                          f"not {product}")
     # 7. platform
     if not _text(platform) or payload.get("platform") != platform:
         raise ProManifestError("platform", f"the manifest is for platform {_shown(payload.get('platform'))}, "
@@ -155,7 +155,14 @@ def verify_pro_manifest(meta, platform, want_revision=None, want_version=None):
     if not isinstance(launcher, str) or not _same_hash(binaries.get(launcher), meta.get("exe_sha256")):
         raise ProManifestError("binary", f"the SHA-256 of {_shown(launcher)} in the download answer is not the "
                                          "one in the manifest")
-    if platform == "windows" and not _same_hash(binaries.get("chrome.dll"), meta.get("chrome_dll_sha256")):
+    if product != PRODUCT:  # not a Chrome build: the answer lists its program files itself
+        listed = meta.get("binaries")
+        listed = listed if isinstance(listed, dict) else {}
+        for name in {launcher, *(("xul.dll",) if platform == "windows" else ()), *listed}:
+            if not _same_hash(binaries.get(name), listed.get(name)):
+                raise ProManifestError("binary", f"the SHA-256 of {_shown(name)} in the download answer is not the "
+                                                 "one in the manifest")
+    elif platform == "windows" and not _same_hash(binaries.get("chrome.dll"), meta.get("chrome_dll_sha256")):
         raise ProManifestError("binary", "the SHA-256 of chrome.dll in the download answer is not the one in "
                                          "the manifest")
     return payload

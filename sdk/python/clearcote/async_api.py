@@ -45,7 +45,7 @@ from ._license import inject_run_token
 from ._fonts import apply_font_env, check_font_dirs
 from ._shaderdialect import apply_shader_dialect
 from . import _persona  # r51+: server-side personas (the signed persona token)
-from . import _personaenv
+from . import _firefox, _personaenv
 from ._colorscheme import (default_color_scheme, engine_decides_color_scheme,
                            install_color_scheme_default_async)
 from ._humanize_async import install_humanize, install_humanize_on_context
@@ -311,11 +311,18 @@ async def launch(cloud=None, **kwargs):
     when licensed on Apple Silicon, else the Clearcote Docker image, as the sync ``launch()`` does
     (``docker=True`` / ``docker=False`` force the choice).
 
+    ``browser="firefox"`` starts the Firefox-based build, as the sync ``launch()`` does.
+
     For a proxy per context (``browser.new_context(proxy=...)``) launch with ``proxy_per_context=True``:
     WebRTC then gives no address. Without it such a call raises, because WebRTC would show this machine's
     own IP in that context too."""
+    firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
+        if firefox:
+            raise ValueError(_firefox.NO_CLOUD)
         return await launch_cloud_async(cloud, kwargs)
+    if firefox:
+        return await _firefox.launch_async(kwargs)
     _drop_cloud_credentials(kwargs)
     docker, docker_image = kwargs.pop("docker", None), kwargs.pop("docker_image", None)
     if docker_requested(docker, kwargs):  # an Intel Mac (no native macOS build): the Docker image
@@ -396,6 +403,7 @@ async def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
 
     ``cloud=True`` with ``profile="name"``: the context of a hosted session on that cloud profile
     (see the sync ``launch_persistent_context``)."""
+    _firefox.refuse_firefox(kwargs, "launch_persistent_context()")
     if cloud_requested(cloud):
         return await launch_cloud_async(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:

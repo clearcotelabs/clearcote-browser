@@ -574,7 +574,7 @@ def device_login(sleep=None, clock=None):
     return 0
 
 
-_BUILD_DIR = __import__("re").compile(r"^(pro-.+|v\d.*)$")
+_BUILD_DIR = __import__("re").compile(r"^(pro-.+|firefox-.+|v\d.*)$")
 
 
 def cache_build_dirs(root):
