@@ -1,4 +1,4 @@
-"""``launch(browser="firefox")``: the Firefox-based Clearcote, for Pro licences, on Windows x64.
+"""``launch(browser="firefox")``: the Firefox-based Clearcote, in a private test, on Windows x64.
 
 It shares the package, the licence key and the seat count with the Chrome build and nothing else: its own
 download, its own fingerprint request, and Playwright's Firefox client. The fingerprint is chosen by
@@ -489,8 +489,8 @@ def prepare(kwargs, user_data_dir=None):
     fall_back = _license_fallback_option(opts)
     key = resolve_license_key(opts.get("license_key")) if fall_back else _explicit_license_key(opts.get("license_key"))
     if not key:
-        raise LicenseError("clearcote: browser=\"firefox\" is part of Clearcote Pro. Set CLEARCOTE_LICENSE_KEY or pass "
-                           "license_key=...", "FIREFOX_NEEDS_PRO")
+        raise LicenseError("clearcote: browser=\"firefox\" is in a private test and needs a licence key enabled for it. Set "
+                           "CLEARCOTE_LICENSE_KEY or pass license_key=...", "FIREFOX_NEEDS_PRO")
     api_base = opts.get("license_api_base")
 
     exe = opts.get("executable_path") or os.environ.get(BINARY_ENV)

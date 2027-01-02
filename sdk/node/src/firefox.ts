@@ -1,4 +1,4 @@
-// launch({ browser: "firefox" }): the Firefox-based Clearcote, for Pro licences, on Windows x64. The Python SDK's
+// launch({ browser: "firefox" }): the Firefox-based Clearcote, in a private test, on Windows x64. The Python SDK's
 // _firefox.py is the same thing; a saved profile made by one opens in the other.
 //
 // It shares the package, the licence key and the seat count with the Chrome build and nothing else: its own download,
@@ -369,7 +369,7 @@ async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userData
   const proxy = proxyForPlaywright(o.proxy);
   if (proxy && o.webrtcIp) throw new TypeError("clearcote: browser: \"firefox\" gives no WebRTC address behind a proxy, so webrtcIp has no effect there. Leave it out.");
   const key = resolveLicenseKey(o.licenseKey);
-  if (!key) throw new LicenseError("clearcote: browser: \"firefox\" is part of Clearcote Pro. Set CLEARCOTE_LICENSE_KEY or pass licenseKey.", "FIREFOX_NEEDS_PRO");
+  if (!key) throw new LicenseError("clearcote: browser: \"firefox\" is in a private test and needs a licence key enabled for it. Set CLEARCOTE_LICENSE_KEY or pass licenseKey.", "FIREFOX_NEEDS_PRO");
 
   const own = o.executablePath || process.env[BINARY_ENV];
   if (own && !existsSync(own)) throw new Error(`clearcote: there is no Firefox build at ${own}`);

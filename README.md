@@ -230,8 +230,9 @@ Anything else is passed straight to Playwright (`headless`, `args`, `timeout`, â
 
 ### The Firefox-based browser
 
-Pro also includes a browser built on Firefox, for sites that treat the two browser families differently. Add one option;
-everything else stays the same Playwright code:
+Clearcote also has a browser built on Firefox, for sites that treat the two browser families differently. Add one option;
+everything else stays the same Playwright code. It is in a **private test**: it only starts with a licence key that
+Clearcote has enabled for it, and other keys, Pro included, are refused.
 
 ```python
 browser = launch(browser="firefox", fingerprint="user-7423")
@@ -466,7 +467,6 @@ There is one open build and one licensed build. The licensed build is offered th
 | New Chromium majors | Soon after the licensed build | Usually within two weeks of Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome |
 | New stealth patches | No. The public patch set stays as it is | Yes | Yes | Yes |
 | Private stealth patches, profile library | No | Yes | Yes | Yes |
-| [Firefox-based browser](#the-firefox-based-browser) (Windows) | No | No | No | Yes |
 | Humanized motion | Generated paths | Generated paths | Generated paths | Recorded from real people, for clicks at a position |
 | Older builds and version pinning | Open builds, without updates | Latest only | Yes | Yes |
 | Browsers at the same time | Unlimited | 1 | Up to 15 | Up to 250, more on request |

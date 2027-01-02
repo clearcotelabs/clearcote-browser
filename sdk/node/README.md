@@ -431,7 +431,9 @@ const context = await launchPersistentContext("./profile-7423", {
 
 ### The Firefox-based browser (`browser: "firefox"`)
 
-Clearcote Pro includes a second browser, built on Firefox. Same package, same licence key, same Playwright code:
+Clearcote has a second browser, built on Firefox. Same package, same Playwright code:
+
+> **Private test.** It only starts with a licence key that Clearcote has enabled for it. Other keys, Pro included, are refused.
 
 ```ts
 import { launch } from "clearcote";
@@ -446,7 +448,7 @@ await page.goto("https://example.com");
 await browser.close();
 ```
 
-It needs a **Pro** key (`CLEARCOTE_LICENSE_KEY`, `licenseKey` or `clearcote login`), **Windows x64** and Playwright
+It needs an enabled key (`CLEARCOTE_LICENSE_KEY`, `licenseKey` or `clearcote login`), **Windows x64** and Playwright
 1.49 or newer. The first launch downloads the browser (about 134 MB) and checks its signature. Each browser uses one of your
 licence's slots, as with Chrome. Chrome stays the default, so scripts without `browser` do not change.
 
@@ -471,8 +473,7 @@ be opened with Firefox, or the other way round.
 An option it cannot honour throws an error that names the option; nothing is ignored silently. If the fingerprint service
 does not answer, the launch stops instead of showing this computer's own values. Behind a proxy WebRTC gives no address.
 
-Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla. Source of each build:
-[clearcotelabs.com/firefox/source](https://www.clearcotelabs.com/firefox/source).
+Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla.
 
 ### Save proxy traffic on fresh profiles (`httpCacheDir`)
 
@@ -1014,7 +1015,6 @@ behavioural realism that needs recorded data. **It is free for one browser at a 
 | **WebRTC host-candidate concealment** (`.local` names) | — | ✅ | ✅ |
 | **Request-header hygiene** on revalidation | — | ✅ | ✅ |
 | Floating-concurrency licensing + run-token gate | — | 1 browser | ✅ up to 250 |
-| Firefox-based browser (Windows) | — | — | ✅ |
 | Email support from the owner | — | — | ✅ |
 
 The mouse tier is decided **at runtime** from a signed claim in the run-token — same SDK call,
