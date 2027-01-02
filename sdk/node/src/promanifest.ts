@@ -49,7 +49,7 @@ export interface ProManifestMeta {
 /** The signed payload, as returned once every check has passed. Unknown extra fields are kept. */
 export interface ProManifestPayload {
   v: 1;
-  product: "clearcote-pro";
+  product: string;
   version: string;
   revision: string;
   platform: ProPlatform;
@@ -119,6 +119,7 @@ function show(v: unknown): string {
  */
 export function verifyProManifest(
   meta: ProManifestMeta, platform: ProPlatform, wantRevision?: string | null, wantVersion?: string | null,
+  product = "clearcote-pro",
 ): ProManifestPayload {
   const fail = (reason: ProManifestReason, detail: string): never => {
     throw new ProManifestError(reason, detail);
@@ -164,7 +165,7 @@ export function verifyProManifest(
   // 5. format version
   if (payload.v !== 1) return fail("malformed", `manifest format ${show(payload.v)} is not one this SDK version reads (1)`);
   // 6. product
-  if (payload.product !== "clearcote-pro") return fail("product", `the manifest is for product ${show(payload.product)}, not 'clearcote-pro'`);
+  if (payload.product !== product) return fail("product", `the manifest is for product ${show(payload.product)}, not '${product}'`);
   // 7. platform
   if (payload.platform !== platform) return fail("platform", `the manifest is for platform ${show(payload.platform)}, not '${platform}'`);
   // 8. version
@@ -195,7 +196,7 @@ export function verifyProManifest(
   if (!isObject(binaries) || !own(binaries, launcher) || !sameHash(binaries[launcher], meta.exe_sha256)) {
     return fail("binary", `the SHA-256 of ${show(launcher)} in the download answer is not the one in the manifest`);
   }
-  if (platform === "windows" && (!own(binaries, "chrome.dll") || !sameHash(binaries["chrome.dll"], meta.chrome_dll_sha256))) {
+  if (product === "clearcote-pro" && platform === "windows" && (!own(binaries, "chrome.dll") || !sameHash(binaries["chrome.dll"], meta.chrome_dll_sha256))) {
     return fail("binary", "the SHA-256 of 'chrome.dll' in the download answer is not the one in the manifest");
   }
   return payload as ProManifestPayload;

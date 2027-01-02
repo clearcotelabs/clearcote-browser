@@ -541,15 +541,23 @@ export interface LaunchIntegrity {
   binary: string;
   binarySha256: string;
   chromeDllSha256?: string;
+  /** Not a Chrome build: these files, each by its SHA-256, instead of Chrome's own list. */
+  hashes?: Record<string, string>;
 }
 
 export function verifyInstall(browserDir: string, base?: string, full?: boolean, integrity?: LaunchIntegrity): string[] {
-  const problems = checkNames(browserDir, criticalNames());
+  const hashes = integrity?.hashes;
+  const problems = hashes ? [] : checkNames(browserDir, criticalNames());
+  for (const [name, want] of Object.entries(hashes ?? {})) {
+    const file = findFile(browserDir, name);
+    if (!file) problems.push(`${name} — missing`);
+    else if (sha256FileSync(file).toLowerCase() !== want.toLowerCase()) problems.push(`${name} — SHA-256 mismatch`);
+  }
   if (problems.length) return problems;
 
   // Never memoise protected-code hashes. Size checks detect damaged installs; these hashes detect
   // same-size edits to the launcher or, on Windows, the DLL that contains the browser implementation.
-  if (integrity?.binarySha256) {
+  if (integrity?.binarySha256 && !hashes) {
     const binary = findFile(browserDir, integrity.binary);
     if (!binary) problems.push(`${integrity.binary} — missing`);
     else if (sha256FileSync(binary).toLowerCase() !== integrity.binarySha256.toLowerCase())
@@ -1150,7 +1158,7 @@ function sweepLeftovers(base: string, asset?: string, breakerSeen?: BreakerWatch
  * Holds `base`'s install lock: a second process that missed the cache at the same moment waits, then uses
  * the tree the first one finished instead of downloading over it.
  */
-async function fetchAndVerify(rel: ResolvedRelease, base: string, opts: DownloadOptions): Promise<string> {
+export async function fetchAndVerify(rel: ResolvedRelease, base: string, opts: DownloadOptions): Promise<string> {
   const binary = rel.binary || "chrome.exe";
   for (let attempt = 0; attempt < 3; attempt++) {
     const lock = await acquireInstallLock(base, { quiet: opts.quiet ?? false });

@@ -16,6 +16,7 @@
 // hand-off and webhooks.
 
 import { chromium } from "playwright-core";
+import { launchFirefox, launchFirefoxPersistent, wantsFirefox, type FirefoxLaunchOptions, type FirefoxPersistentOptions } from "./firefox.js";
 import { quietPlaywrightEvents } from "./pwevents.js";
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -139,6 +140,7 @@ export {
 
 export type { FingerprintOptions } from "./fingerprint.js";
 export type { DownloadOptions } from "./download.js";
+export type { FirefoxLaunchOptions, FirefoxPersistentOptions } from "./firefox.js";
 export { proEnsureBinary, type ProDownloadOptions } from "./download.js";
 export { ProManifestError, type ProManifestReason } from "./promanifest.js";
 export { checkInstall, verifyInstall } from "./download.js";
@@ -431,6 +433,13 @@ export interface LaunchOptions extends PlaywrightLaunchOptions, FingerprintOptio
 /** The account options a local launch drops (see CloudSwitchOption). */
 function withoutCloudOptions<T extends object>(options: T): T {
   const { cloud: _c, apiKey: _k, apiUrl: _u, ...rest } = options as T & CloudSwitchOption;
+  return rest as T;
+}
+
+/** `browser: "chrome"` says what is the default anyway. */
+function withoutBrowser<T extends object>(options: T): T {
+  if (!("browser" in options)) return options;
+  const { browser: _b, ...rest } = options as T & { browser?: unknown };
   return rest as T;
 }
 
@@ -1208,7 +1217,9 @@ export async function retryOnStaleHostVendor<T>(persona: Pick<PersonaLaunch, "he
  * ({@link DockerUnavailableError} says so otherwise). `docker: true` (or CLEARCOTE_DOCKER=1) uses the
  * container on any OS, an Apple Silicon Mac included; `docker: false` (or CLEARCOTE_DOCKER=0) never does.
  */
-export async function launch(options: LaunchOptions | CloudLaunchOptions = {}): Promise<Browser> {
+export async function launch(options: LaunchOptions | CloudLaunchOptions | FirefoxLaunchOptions = {}): Promise<Browser> {
+  if (wantsFirefox(options)) return launchFirefox(options as FirefoxLaunchOptions, SDK_VERSION);
+  options = withoutBrowser(options) as LaunchOptions | CloudLaunchOptions;
   if (cloudRequested((options as CloudSwitchOption).cloud)) {
     return (await launchCloud(options as Record<string, unknown>)) as Browser;
   }
@@ -1390,13 +1401,17 @@ export interface CloudPersistentOptions extends Omit<CloudLaunchOptions, "profil
  * `cloud: true` throws, pointing at `profile`.
  */
 export async function launchPersistentContext(options: CloudPersistentOptions): Promise<BrowserContext>;
-export async function launchPersistentContext(userDataDir: string, options?: PersistentContextOptions): Promise<BrowserContext>;
+export async function launchPersistentContext(userDataDir: string, options?: PersistentContextOptions | FirefoxPersistentOptions): Promise<BrowserContext>;
 export async function launchPersistentContext(
   dirOrOptions: string | CloudPersistentOptions | null | undefined,
-  maybeOptions: PersistentContextOptions = {},
+  maybeOptions: PersistentContextOptions | FirefoxPersistentOptions = {},
 ): Promise<BrowserContext> {
+  if (wantsFirefox(maybeOptions)) {
+    if (typeof dirOrOptions !== "string") throw new TypeError('launchPersistentContext() needs a userDataDir with browser: "firefox"');
+    return launchFirefoxPersistent(dirOrOptions, maybeOptions as FirefoxPersistentOptions, SDK_VERSION);
+  }
   const optionsFirst = dirOrOptions !== null && typeof dirOrOptions === "object";
-  const options = (optionsFirst ? dirOrOptions : maybeOptions) as PersistentContextOptions;
+  const options = withoutBrowser((optionsFirst ? dirOrOptions : maybeOptions) as object) as PersistentContextOptions;
   const userDataDir = optionsFirst ? undefined : (dirOrOptions as string | null | undefined);
   if (cloudRequested(options.cloud)) {
     return (await launchCloud(options as Record<string, unknown>, true, userDataDir)) as BrowserContext;
