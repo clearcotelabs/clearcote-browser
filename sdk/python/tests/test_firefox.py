@@ -147,7 +147,7 @@ def test_an_unknown_browser_is_refused():
         clearcote.launch(browser="safari")
 
 
-async def test_cloud_and_saved_profiles_refuse_firefox(monkeypatch):
+async def test_the_cloud_refuses_firefox(monkeypatch):
     with pytest.raises(ValueError, match="cloud"):
         clearcote.launch(cloud=True, browser="firefox")
     with pytest.raises(ValueError, match="cloud"):
@@ -156,10 +156,10 @@ async def test_cloud_and_saved_profiles_refuse_firefox(monkeypatch):
     with pytest.raises(ValueError, match="cloud=False"):
         clearcote.launch(browser="firefox")
     monkeypatch.delenv("CLEARCOTE_CLOUD")
-    with pytest.raises(ValueError, match="launch_persistent_context"):
-        clearcote.launch_persistent_context("x", browser="firefox")
-    with pytest.raises(ValueError, match="launch_persistent_context"):
-        await async_api.launch_persistent_context("x", browser="firefox")
+    with pytest.raises(ValueError, match="cloud"):
+        clearcote.launch_persistent_context(cloud=True, browser="firefox")
+    with pytest.raises(ValueError, match="cloud"):
+        await async_api.launch_persistent_context(cloud=True, browser="firefox")
 
 
 # ── refused options ─────────────────────────────────────────────────────────────────────────────────
@@ -421,3 +421,63 @@ def test_launch_wires_pages_and_gives_the_seat_back(site, monkeypatch):
     with pytest.raises(OSError):
         clearcote.launch(browser="firefox", **site.base)
     assert site.leases[1].stops == 1
+
+
+# ── saved profiles ──────────────────────────────────────────────────────────────────────────────────
+
+def test_a_saved_profile_keeps_its_fingerprint(site, tmp_path, monkeypatch):
+    folder = tmp_path / "mine"
+    first = fx.prepare({**site.base, "permissions": ["geolocation"]}, folder)
+    assert first.options["user_data_dir"] == str(folder) and first.options["permissions"] == ["geolocation"]
+    assert first.options["viewport"] == {"width": 1920, "height": 955}
+    kept = json.loads((folder / fx.PROFILE_FILE).read_text())
+    assert kept["gpu"] == "intel" and kept["pool"]
+    monkeypatch.setattr(fx, "host_gpu", lambda: "nvidia")  # moved to another computer
+    asked = []
+    real = fx.fetch_persona
+    monkeypatch.setattr(fx, "fetch_persona", lambda *a: asked.append(a) or real(*a))
+    fx.prepare(dict(site.base), folder)
+    assert (asked[0][1], asked[0][4], asked[0][5]) == (kept["seed"], "intel", kept["pool"])
+    assert json.loads((folder / fx.PROFILE_FILE).read_text()) == kept
+
+
+def test_a_saved_profile_refuses_what_would_change_it(site, tmp_path):
+    folder = tmp_path / "mine"
+    fx.prepare({**site.base, "fingerprint": "a"}, folder)
+    fx.prepare({**site.base, "fingerprint": "a"}, folder)
+    leases = len(site.leases)
+    for over, why in (({"fingerprint": "b"}, "another fingerprint"), ({"gpu_vendor": "amd"}, "cannot change"),
+                      ({"user_agent": "x"}, "user_agent"), ({"locale": "de-DE"}, "accept_language")):
+        with pytest.raises(ValueError, match=why):
+            fx.prepare({**site.base, **over}, folder)
+    (folder / fx.PROFILE_FILE).write_text("{")
+    with pytest.raises(RuntimeError, match="damaged"):
+        fx.prepare(dict(site.base), folder)
+    chrome = tmp_path / "chrome"
+    (chrome / "Default").mkdir(parents=True)
+    with pytest.raises(ValueError, match="Chrome profile"):
+        fx.prepare(dict(site.base), chrome)
+    assert len(site.leases) == leases  # refused before a seat is taken
+
+
+def test_a_failed_first_start_leaves_no_fingerprint_behind(site, tmp_path, monkeypatch):
+    def refuse(*a):
+        raise fx.PersonaServiceError("no")
+    monkeypatch.setattr(fx, "fetch_persona", refuse)
+    with pytest.raises(fx.PersonaServiceError):
+        fx.prepare(dict(site.base), tmp_path / "mine")
+    assert not (tmp_path / "mine" / fx.PROFILE_FILE).exists() and site.leases[0].stops == 1
+
+
+def test_launch_persistent_context_gives_the_seat_back(site, tmp_path, monkeypatch):
+    class Context:
+        def on(self, event, fn):
+            assert event == "close"
+            self.closed = fn
+    context = Context()
+    fake = type("P", (), {"firefox": type("F", (), {"launch_persistent_context": staticmethod(lambda **kw: context)})})
+    monkeypatch.setattr(clearcote, "_playwright", lambda: fake)
+    assert clearcote.launch_persistent_context(tmp_path / "p", browser="firefox", **site.base) is context
+    assert site.leases[0].stops == 0
+    context.closed(context)
+    assert site.leases[0].stops == 1

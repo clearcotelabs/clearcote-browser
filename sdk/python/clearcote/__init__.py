@@ -1709,13 +1709,20 @@ def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
     CLOUD: ``launch_persistent_context(cloud=True, profile="name")`` returns the context of a hosted
     session that loads the cloud profile ``name`` and saves it back when the context closes (which
     also ends the session). A cloud browser has no local directory, so ``user_data_dir`` with
-    ``cloud=True`` raises ValueError pointing at ``profile=``."""
-    _firefox.refuse_firefox(kwargs, "launch_persistent_context()")
+    ``cloud=True`` raises ValueError pointing at ``profile=``.
+
+    FIREFOX: ``browser="firefox"`` starts the Firefox-based build (Pro, Windows) on a folder of its own. The
+    folder remembers its fingerprint, so leave ``fingerprint`` out after the first start."""
+    firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
+        if firefox:
+            raise ValueError(_firefox.NO_CLOUD)
         return launch_cloud(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:
         raise TypeError("launch_persistent_context() needs a user_data_dir "
                         "(or cloud=True with profile=\"name\" for a cloud profile)")
+    if firefox:
+        return _firefox.launch_persistent(user_data_dir, kwargs)
     _drop_cloud_credentials(kwargs)
     return with_http_cache(kwargs, lambda: _launch_persistent_context_local(user_data_dir, kwargs), "close")
 

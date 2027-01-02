@@ -45,6 +45,14 @@ PLAYWRIGHT_OPTIONS = frozenset((
     "timeout", "slow_mo", "env", "downloads_path", "traces_dir", "artifacts_dir", "firefox_user_prefs",
     "handle_sigint", "handle_sigterm", "handle_sighup",
 ))
+# What launch_persistent_context() may also take: options of its one context that say nothing about the computer.
+CONTEXT_OPTIONS = frozenset((
+    "accept_downloads", "base_url", "bypass_csp", "client_certificates", "color_scheme", "contrast", "extra_http_headers",
+    "forced_colors", "http_credentials", "ignore_https_errors", "java_script_enabled", "no_viewport", "offline",
+    "permissions", "record_har_content", "record_har_mode", "record_har_omit_content", "record_har_path",
+    "record_har_url_filter", "record_video_dir", "record_video_size", "reduced_motion", "service_workers",
+    "strict_selectors", "viewport",
+))
 # Switching these off asks for what Firefox does anyway.
 OFF_IS_FINE = frozenset(("widevine", "crlset", "docker", "proxy_per_context", "show_cursor"))
 WHY_NOT = {
@@ -52,8 +60,16 @@ WHY_NOT = {
     "ignore_default_args": "these are Chrome switches",
     "channel": "it picks a Chrome channel",
     "widevine": "the Firefox build has no Widevine",
-    "user_data_dir": "saved profiles are not supported with Firefox yet",
-    "profile": "saved profiles are not supported with Firefox yet",
+    "user_data_dir": "use launch_persistent_context(user_data_dir, browser=\"firefox\")",
+    "profile": "cloud profiles are for the Chrome build; use launch_persistent_context(user_data_dir, browser=\"firefox\")",
+    "user_agent": "the fingerprint sets it",
+    "locale": "use accept_language",
+    "timezone_id": "use timezone",
+    "geolocation": "use location",
+    "screen": "the fingerprint sets it",
+    "device_scale_factor": "the fingerprint sets it",
+    "has_touch": "the fingerprint sets it",
+    "is_mobile": "the fingerprint is a desktop computer",
     "proxy_per_context": "pass the proxy to launch(), with one launch() per proxy",
     "docker": "the Docker image has the Chrome build",
     "offline_key": "there is no offline bundle for Firefox",
@@ -75,18 +91,13 @@ def wants_firefox(kwargs):
     raise ValueError(f"clearcote: browser must be 'chrome' or 'firefox', not {browser!r}")
 
 
-def refuse_firefox(kwargs, where):
-    """For the entry points that only have the Chrome build."""
-    if wants_firefox(kwargs):
-        raise ValueError(f"clearcote: {where} does not support browser=\"firefox\" yet; use launch(browser=\"firefox\").")
-
-
 # ── Options ─────────────────────────────────────────────────────────────────────────────────────────
 
-def check_options(kwargs):
+def check_options(kwargs, persistent=False):
     """Raise for every option Firefox cannot honour, all named in one message."""
+    known = SDK_OPTIONS | PLAYWRIGHT_OPTIONS | (CONTEXT_OPTIONS if persistent else frozenset())
     bad = [k for k, v in kwargs.items()
-           if k not in SDK_OPTIONS and k not in PLAYWRIGHT_OPTIONS and v is not None
+           if k not in known and v is not None
            and not (v is False and k in OFF_IS_FINE)]
     if bad:
         said = "; ".join(f"{k} ({WHY_NOT[k]})" if k in WHY_NOT else k for k in sorted(bad))
@@ -342,6 +353,34 @@ def _saved_pool(seed):
         return None
 
 
+# ── Saved profiles ──────────────────────────────────────────────────────────────────────────────────
+
+PROFILE_FILE = "clearcote-firefox.json"  # in the profile folder: which fingerprint the cookies in it belong to
+
+
+def open_profile(user_data_dir, fingerprint):
+    """``(folder, kept)``: the profile folder, made when new, and what it remembers ({} when new)."""
+    folder = os.path.abspath(os.path.expanduser(os.fspath(user_data_dir)))
+    try:
+        with open(os.path.join(folder, PROFILE_FILE), encoding="utf-8") as f:
+            kept = json.load(f)
+        if not (isinstance(kept, dict) and _SEED.fullmatch(str(kept.get("seed"))) and isinstance(kept.get("pool"), str)):
+            raise ValueError
+    except FileNotFoundError:
+        kept = {}
+        if os.path.exists(os.path.join(folder, "Local State")) or os.path.isdir(os.path.join(folder, "Default")):
+            raise ValueError(f"clearcote: {folder} is a Chrome profile. Use another folder for browser=\"firefox\".") from None
+    except ValueError:
+        # Never guess: a new fingerprint on old cookies is what a saved profile must prevent.
+        raise RuntimeError(f"clearcote: {os.path.join(folder, PROFILE_FILE)} is damaged, so the profile's fingerprint is not "
+                           "known. Put the file back, or use a new folder.") from None
+    if kept and fingerprint not in (None, "") and seed_for(fingerprint) != kept["seed"]:
+        raise ValueError(f"clearcote: the profile in {folder} was made with another fingerprint. Leave fingerprint out to "
+                         "use the profile's own, or use a new folder.")
+    os.makedirs(folder, exist_ok=True)
+    return folder, kept
+
+
 def persona_hosts():
     raw = os.environ.get(PERSONA_API_ENV, "")
     return tuple(h.strip().rstrip("/") for h in raw.split(",") if h.strip()) or DEFAULT_HOSTS
@@ -429,12 +468,14 @@ class Plan:
         return kw
 
 
-def prepare(kwargs):
-    """Turn ``launch(browser="firefox", ...)``'s options into a :class:`Plan`. Holds a licence slot on return."""
+def prepare(kwargs, user_data_dir=None):
+    """Turn ``launch(browser="firefox", ...)``'s options into a :class:`Plan`. Holds a licence slot on return.
+    With ``user_data_dir`` the options are those of a saved profile's one context."""
     from . import __version__, _explicit_license_key, _license_fallback_option, resolve_license_key
 
     opts = {k: v for k, v in kwargs.items() if k not in ("api_key", "api_url")}  # only ever for the cloud
-    check_options(opts)
+    persistent = user_data_dir is not None
+    check_options(opts, persistent)
     if sys.platform != "win32":
         raise RuntimeError("clearcote: browser=\"firefox\" is only available on Windows x64 for now.")
     check_playwright()
@@ -458,21 +499,26 @@ def prepare(kwargs):
     else:
         exe = ensure_binary(key, api_base, opts.get("cache_dir"), quiet, opts.get("version"))
     version = build_version(exe)
+    folder, kept = open_profile(user_data_dir, opts.get("fingerprint")) if persistent else (None, {})
     config, prefs, lang, place = connection_config(opts, proxy, quiet)
-    gpu = str(opts.get("gpu_vendor") or host_gpu()).lower()
-    seed = seed_for(opts.get("fingerprint"))
+    gpu = str(opts.get("gpu_vendor") or kept.get("gpu") or host_gpu()).lower()
+    if kept and gpu != kept.get("gpu", gpu):
+        raise ValueError(f"clearcote: the profile in {folder} was made with gpu_vendor {kept['gpu']}, which cannot change.")
+    seed = kept.get("seed") or seed_for(opts.get("fingerprint"))
     fixed = opts.get("fingerprint") not in (None, "")
 
     lease = acquire_lease(license_key=key, api_base=api_base, sdk_version=__version__, quiet=quiet,
                           engine_version=f"firefox-{version}", proxy=proxy,
                           license_through_proxy=opts.get("license_through_proxy"))
     try:
-        pool = _saved_pool(seed) if fixed else None
+        pool = kept.get("pool") or (_saved_pool(seed) if fixed else None)
         persona = fetch_persona(lease.token, seed, version, lang, gpu, pool, _lease_fields(lease)[1])
         if fixed and not pool:
             # Kept so that a newer set of values at the service never changes this fingerprint. It must be kept:
             # a fingerprint that quietly changes later is worse than an error now.
             dl._replace_json(_pool_path(seed), {"pool": persona["pool"]})
+        if persistent and not kept:
+            dl._replace_json(os.path.join(folder, PROFILE_FILE), {"v": 1, "seed": seed, "pool": persona["pool"], "gpu": gpu})
         config = {**persona["config"], **config}
         if opts.get("humanize"):
             config["humanize"] = True
@@ -486,7 +532,11 @@ def prepare(kwargs):
                        firefox_user_prefs={**persona["prefs"], **(opts.get("firefox_user_prefs") or {}), **prefs})
         if proxy:
             options["proxy"] = proxy
-        return Plan(options, lease, view, proxy, place)
+        plan = Plan(options, lease, view, proxy, place)
+        if persistent:
+            chosen = {k: v for k, v in opts.items() if k in CONTEXT_OPTIONS and v is not None}
+            options.update(plan.page_options(chosen), user_data_dir=folder)
+        return plan
     except BaseException:
         lease.stop()
         raise
@@ -506,6 +556,39 @@ def launch(kwargs):
     browser.new_page = lambda **kw: new_page(**plan.page_options(kw))
     browser.new_context = lambda **kw: new_context(**plan.page_options(kw))
     return browser
+
+
+def launch_persistent(user_data_dir, kwargs):
+    from . import _playwright
+
+    plan = prepare(kwargs, user_data_dir)
+    try:
+        context = _playwright().firefox.launch_persistent_context(**plan.options)
+    except BaseException:
+        plan.release()
+        raise
+    context.on("close", lambda *_: plan.release())
+    return context
+
+
+async def launch_persistent_async(user_data_dir, kwargs):
+    import asyncio
+
+    from .async_api import _bind_driver, _start_driver
+
+    plan = await asyncio.to_thread(prepare, kwargs, user_data_dir)
+    pw = None
+    try:
+        pw = await _start_driver()
+        context = await pw.firefox.launch_persistent_context(**plan.options)
+    except BaseException:
+        plan.release()
+        if pw:
+            await pw.stop()
+        raise
+    _bind_driver(context, pw)
+    context.on("close", lambda *_: plan.release())
+    return context
 
 
 async def launch_async(kwargs):

@@ -403,12 +403,16 @@ async def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
 
     ``cloud=True`` with ``profile="name"``: the context of a hosted session on that cloud profile
     (see the sync ``launch_persistent_context``)."""
-    _firefox.refuse_firefox(kwargs, "launch_persistent_context()")
+    firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
+        if firefox:
+            raise ValueError(_firefox.NO_CLOUD)
         return await launch_cloud_async(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:
         raise TypeError("launch_persistent_context() needs a user_data_dir "
                         "(or cloud=True with profile=\"name\" for a cloud profile)")
+    if firefox:
+        return await _firefox.launch_persistent_async(user_data_dir, kwargs)
     _drop_cloud_credentials(kwargs)
     return await with_http_cache_async(kwargs, lambda: _launch_persistent_context_local(user_data_dir, kwargs), "close")
 
