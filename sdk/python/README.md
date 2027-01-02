@@ -1205,6 +1205,7 @@ behavioural realism that needs recorded data. **It is free for one browser at a 
 | **WebRTC host-candidate concealment** (`.local` names) | — | ✅ | ✅ |
 | **Request-header hygiene** on revalidation | — | ✅ | ✅ |
 | Floating-concurrency licensing + run-token gate | — | 1 browser | ✅ up to 250 |
+| Firefox-based browser (Windows) | — | — | ✅ |
 | Email support from the owner | — | — | ✅ |
 
 The mouse tier is decided **at runtime** from a signed claim in the run-token — same SDK call,
