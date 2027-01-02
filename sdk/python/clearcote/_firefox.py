@@ -33,12 +33,12 @@ PERSONA_API_ENV = "CLEARCOTE_FIREFOX_PERSONA_API"  # comma-separated base URLs; 
 BINARY_ENV = "CLEARCOTE_FIREFOX_BINARY"
 CONFIG_ENV = "CLEARCOTE_CONFIG_"
 MIN_PLAYWRIGHT = (1, 49)
-NO_CLOUD = ("clearcote: the cloud runs the Chrome build only. Pass cloud=False with browser=\"firefox\" (CLEARCOTE_CLOUD may "
-            "be set in the environment).")
+NO_CLOUD_PROFILE = ("clearcote: cloud profiles are for the Chrome build. With browser=\"firefox\" use launch(cloud=True, browser=\"firefox\") and "
+                    "keep the cookies yourself with context.storage_state().")
 
 SDK_OPTIONS = frozenset((
     "fingerprint", "platform", "gpu_vendor", "timezone", "accept_language", "location", "webrtc_ip", "geoip",
-    "humanize", "proxy", "headless", "quiet", "version", "cache_dir", "executable_path",
+    "humanize", "show_cursor", "proxy", "headless", "quiet", "version", "cache_dir", "executable_path",
     "license_key", "license_api_base", "license_fallback", "license_through_proxy",
 ))
 PLAYWRIGHT_OPTIONS = frozenset((
@@ -54,7 +54,7 @@ CONTEXT_OPTIONS = frozenset((
     "strict_selectors", "viewport",
 ))
 # Switching these off asks for what Firefox does anyway.
-OFF_IS_FINE = frozenset(("widevine", "crlset", "docker", "proxy_per_context", "show_cursor"))
+OFF_IS_FINE = frozenset(("widevine", "crlset", "docker", "proxy_per_context"))
 WHY_NOT = {
     "args": "these are Chrome switches; use firefox_user_prefs for Firefox preferences",
     "ignore_default_args": "these are Chrome switches",
@@ -73,7 +73,6 @@ WHY_NOT = {
     "proxy_per_context": "pass the proxy to launch(), with one launch() per proxy",
     "docker": "the Docker image has the Chrome build",
     "offline_key": "there is no offline bundle for Firefox",
-    "show_cursor": "it is not supported with Firefox yet",
     "fingerprint_profile": "captured profiles describe Chrome",
 }
 
@@ -522,8 +521,8 @@ def prepare(kwargs, user_data_dir=None):
         if persistent and not kept:
             dl._replace_json(os.path.join(folder, PROFILE_FILE), {"v": 1, "seed": seed, "pool": persona["pool"], "gpu": gpu})
         config = {**persona["config"], **config}
-        if opts.get("humanize"):
-            config["humanize"] = True
+        config["humanize"] = opts.get("humanize") is not False  # on unless the caller says no
+        config["showcursor"] = bool(opts.get("show_cursor"))    # the browser draws its marker unless told not to
         headless = opts.get("headless") is not False
         # A visible window is 13 px wider and up to 7 px taller around the same page than a hidden one.
         view = persona["viewport"]

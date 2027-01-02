@@ -29,7 +29,7 @@ import * as readline from "node:readline";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
-import { chromium } from "playwright-core";
+import { chromium, firefox } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
 import { AGENT_KEYS } from "./agent.js";
 import { FINGERPRINT_KEYS } from "./fingerprint.js";
@@ -1105,6 +1105,52 @@ export function prepareLaunch(options: Record<string, unknown>, persistent: bool
   const hz = resolveHumanize(sdk.humanize); // throws on an unknown option before the session is created
   if (hz && sdk.humanize !== true) body.humanizeOptions = humanizePayload(hz);
   return { sdk, body };
+}
+
+/** `launch({ cloud, browser: "firefox" })` -> the SDK-side options and the POST body. An option only the Chrome build has is refused by the API, by name. */
+export function prepareFirefox(options: Record<string, unknown>) {
+  const { cloud: _c, browser: _b, ...opts } = options;
+  for (const k of ["widevine", "realComputer"]) if (k in opts && !opts[k]) delete opts[k]; // switched off: what it does anyway
+  const sdk: Record<string, unknown> = {};
+  for (const k of SDK_SIDE_OPTIONS) {
+    if (k in opts) {
+      sdk[k] = opts[k];
+      delete opts[k];
+    }
+  }
+  if (sdk.humanize != null && typeof sdk.humanize !== "boolean") throw new TypeError('clearcote: browser: "firefox" takes humanize: true or false, no detailed options.');
+  for (const k of ["showCursor", "stockRuntime", "runtimeBindings"]) if (sdk[k]) throw new TypeError(`clearcote: browser: "firefox" does not support: ${k}.`);
+  return { sdk, body: { ...sessionBody(opts), browser: "firefox", ...(sdk.humanize === false ? { humanize: false } : {}) } as Record<string, unknown> };
+}
+
+/**
+ * `launch({ cloud: true, browser: "firefox" })`: create the session and join it with Playwright's own protocol (Firefox
+ * has no CDP). The session ends with the connection.
+ */
+export async function launchCloudFirefox(options: Record<string, unknown>): Promise<Browser> {
+  const { sdk, body } = prepareFirefox(options);
+  const client = options.cloud instanceof Cloud ? options.cloud : new Cloud({ apiKey: sdk.apiKey as string | undefined, baseUrl: sdk.apiUrl as string | undefined });
+  const created = await client.browsers._create(body);
+  const connect: Record<string, unknown> = { timeout: CLOUD_CONNECT_TIMEOUT_MS };
+  for (const k of CONNECT_OPTIONS) if (sdk[k] != null) connect[k] = sdk[k];
+  let browser: Browser;
+  try {
+    browser = await firefox.connect(connectUrlOf(created), connect);
+  } catch (e) {
+    await stopQuietly(client, created);
+    throw e;
+  }
+  const info = Object.fromEntries(Object.entries(created).filter(([k]) => k !== "connectUrl"));
+  Object.defineProperty(browser, "cloudSession", { value: info, enumerable: false, configurable: true });
+  const disconnect = browser.close.bind(browser);
+  (browser as { close: unknown }).close = async (...args: Parameters<Browser["close"]>) => {
+    try {
+      return await disconnect(...args);
+    } finally {
+      await stopQuietly(client, created);
+    }
+  };
+  return browser;
 }
 
 function connectUrlOf(created: Json): string {

@@ -1273,6 +1273,82 @@ def launch_cloud(cloud, kwargs, persistent=False, user_data_dir=None):
         raise
 
 
+def _prepare_firefox(kwargs):
+    """:func:`_prepare_launch` for ``browser="firefox"``. The humanizer is the browser's own, so it is sent as on or
+    off; an option only the Chrome build has is refused by the API, by name."""
+    opts = dict(kwargs)
+    for name in ("widevine", "real_computer"):  # switched off: what it does anyway
+        if name in opts and not opts[name]:
+            opts.pop(name)
+    sdk = {k: opts.pop(k) for k in SDK_SIDE_OPTIONS if k in opts}
+    if sdk.get("humanize") not in (None, True, False):
+        raise ValueError("clearcote: browser=\"firefox\" takes humanize=True or False, no detailed options.")
+    for name in ("show_cursor", "stock_runtime", "runtime_bindings"):
+        if sdk.get(name):
+            raise ValueError(f"clearcote: browser=\"firefox\" does not support: {name}.")
+    body = session_body(opts)
+    body["browser"] = "firefox"
+    if sdk.get("humanize") is False:
+        body["humanize"] = False
+    return sdk, body
+
+
+def launch_cloud_firefox(cloud, kwargs):
+    """``clearcote.launch(cloud=True, browser="firefox")``: create the session and join it with Playwright's own
+    protocol (Firefox has no CDP). The session ends with the connection."""
+    from . import _playwright
+
+    sdk, body = _prepare_firefox(kwargs)
+    client = _client_for(cloud, sdk)
+    created = client.browsers._create(body)
+    try:
+        browser = _playwright().firefox.connect(_connect_url(created), **_connect_options(sdk))
+    except BaseException:
+        _stop_quietly(client, created)
+        raise
+    browser.cloud_session = _session_info(created)
+    disconnect = browser.close
+
+    def close(*args, **kw):
+        try:
+            return disconnect(*args, **kw)
+        finally:
+            _stop_quietly(client, created)
+
+    browser.close = close
+    return browser
+
+
+async def launch_cloud_firefox_async(cloud, kwargs):
+    """Async twin of :func:`launch_cloud_firefox`. The browser owns its Playwright driver, stopped on ``close()``."""
+    from .async_api import _bind_driver, _start_driver
+
+    sdk, body = _prepare_firefox(kwargs)
+    client = _client_for(cloud, sdk)
+    pw = await _start_driver()
+    created = None
+    try:
+        created = await asyncio.to_thread(client.browsers._create, body)
+        browser = await pw.firefox.connect(_connect_url(created), **_connect_options(sdk))
+    except BaseException:
+        await pw.stop()
+        if created:
+            await asyncio.to_thread(_stop_quietly, client, created)
+        raise
+    _bind_driver(browser, pw)
+    browser.cloud_session = _session_info(created)
+    disconnect = browser.close
+
+    async def close(*args, **kw):
+        try:
+            return await disconnect(*args, **kw)
+        finally:
+            await asyncio.to_thread(_stop_quietly, client, created)
+
+    browser.close = close
+    return browser
+
+
 async def launch_cloud_async(cloud, kwargs, persistent=False, user_data_dir=None):
     """Async twin of :func:`launch_cloud` (``clearcote.async_api.launch(cloud=...)``). The browser
     owns its Playwright driver, stopped on ``close()``; a failed launch stops the driver and the

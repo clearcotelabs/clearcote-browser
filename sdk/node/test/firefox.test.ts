@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:
 import os from "node:os";
 import path from "node:path";
 import * as fx from "../src/firefox.js";
+import { API_KEY, startFakeCloud } from "./helpers/fake-cloud.js";
 import { launch, launchPersistentContext } from "../src/index.js";
 
 let dir: string;
@@ -16,6 +17,25 @@ describe("options", () => {
     expect(fx.wantsFirefox({ browser: "chrome" })).toBe(false);
     expect(fx.wantsFirefox({ browser: "firefox" })).toBe(true);
     expect(() => fx.wantsFirefox({ browser: "safari" })).toThrow(/chrome/);
+  });
+  it("in the cloud: asks for it, and ends the session it cannot join", async () => {
+    const api = await startFakeCloud();
+    api.connectUrl = "ws://127.0.0.1:9/v1/connect/x"; // nobody there: the session must not be left running
+    try {
+      const o = { cloud: true, browser: "firefox", apiKey: API_KEY, apiUrl: api.url, timeout: 3000, fingerprint: "a", humanize: false, acceptLanguage: "de-DE", widevine: false };
+      await expect(launch(o as never)).rejects.toThrow(/connect|ECONNREFUSED/i);
+      expect(api.log.find((r) => r.method === "POST")?.body).toEqual({ browser: "firefox", fingerprint: "a", humanize: false, locale: "de-DE" });
+      expect(api.log.filter((r) => r.method === "DELETE")).toHaveLength(1);
+    } finally {
+      await api.close();
+    }
+  });
+  it("in the cloud: refuses what only the SDK can know, and cloud profiles", async () => {
+    for (const [bad, name] of [[{ showCursor: true }, /showCursor/], [{ humanize: { preset: "careful" } }, /humanize/], [{ args: ["--x"] }, /args/]] as const) {
+      await expect(launch({ cloud: true, browser: "firefox", apiKey: "k", apiUrl: "http://127.0.0.1:9", ...bad } as never)).rejects.toThrow(name);
+    }
+    await expect(launchPersistentContext({ cloud: true, browser: "firefox", profile: "x" } as never)).rejects.toThrow(/cloud profiles/);
+    await expect(launchPersistentContext("x", { cloud: true, browser: "firefox" } as never)).rejects.toThrow(/cloud profiles/);
   });
   it("names every option it cannot honour, and none that is off anyway", () => {
     expect(() => fx.checkOptions({ browser: "firefox", args: ["--x"], widevine: true, nonsense: 1 })).toThrow(/args \(.*nonsense; widevine \(/s);

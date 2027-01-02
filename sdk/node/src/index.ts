@@ -16,7 +16,7 @@
 // hand-off and webhooks.
 
 import { chromium } from "playwright-core";
-import { launchFirefox, launchFirefoxPersistent, wantsFirefox, type FirefoxLaunchOptions, type FirefoxPersistentOptions } from "./firefox.js";
+import { ensureFirefox, FIREFOX_NO_CLOUD_PROFILE, firefoxLaunchPlan as firefoxPlan, launchFirefox, launchFirefoxPersistent, wantsFirefox, type FirefoxLaunchOptions, type FirefoxPersistentOptions } from "./firefox.js";
 import { quietPlaywrightEvents } from "./pwevents.js";
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -98,11 +98,11 @@ import {
   applyHeadlessGeometry, fitServedWindow, headedLinuxFit, installWindowFixup, placeWindow, servedGeometry,
   FIT_PLAN, type WindowPlan,
 } from "./geometry.js";
-import { acquireLease, resolveLicenseKey, withRunToken, STALE_TOKEN_REFUSAL, type LicenseOptions, type LeaseSession } from "./license.js";
+import { acquireLease, LicenseError, resolveLicenseKey, withRunToken, STALE_TOKEN_REFUSAL, type LicenseOptions, type LeaseSession } from "./license.js";
 import { offlineKeyPath, requireOfflineBinary } from "./offline.js";
 import { checkEnvOptions, serveBaseEnv } from "./childenv.js";
 export { OfflineKeyError, offlineLease, loadOfflineKey, OFFLINE_KEY_ENV } from "./offline.js";
-import { Cloud, cloudRequested, launchCloud, verifyWebhook, type CloudLaunchOptions, type CloudProfile } from "./cloud.js";
+import { Cloud, cloudRequested, launchCloud, launchCloudFirefox, verifyWebhook, type CloudLaunchOptions, type CloudProfile } from "./cloud.js";
 import { dockerRequested, launchDocker, type DockerOption } from "./docker.js";
 import { HTTP_CACHE_NEEDS_PROFILE, withHttpCache } from "./httpcache.js";
 import { closeOnFailure, requestProxyUpstream, routeRequestApi } from "./reqproxy.js";
@@ -141,6 +141,22 @@ export {
 export type { FingerprintOptions } from "./fingerprint.js";
 export type { DownloadOptions } from "./download.js";
 export type { FirefoxLaunchOptions, FirefoxPersistentOptions } from "./firefox.js";
+
+/** The installed Firefox build, downloaded and checked first when needed. Needs a Pro key. */
+export function firefoxExecutablePath(options: { licenseKey?: string; cacheDir?: string; version?: string; quiet?: boolean } = {}): Promise<string> {
+  const key = resolveLicenseKey(options.licenseKey);
+  if (!key) return Promise.reject(new LicenseError("clearcote: browser: \"firefox\" is part of Clearcote Pro. Set CLEARCOTE_LICENSE_KEY or pass licenseKey.", "FIREFOX_NEEDS_PRO"));
+  return ensureFirefox(key, options);
+}
+
+/**
+ * What `launch({ browser: "firefox" })` would start, for a caller that runs Playwright itself, e.g.
+ * `firefox.launchServer(plan.options)`. Give each new context `plan.contextOptions`; call `plan.release()` when the
+ * browser is gone. `runToken`: the token of a seat the caller holds already.
+ */
+export function firefoxLaunchPlan(options: FirefoxLaunchOptions, { runToken }: { runToken?: string } = {}) {
+  return firefoxPlan(options, SDK_VERSION, runToken);
+}
 export { proEnsureBinary, type ProDownloadOptions } from "./download.js";
 export { ProManifestError, type ProManifestReason } from "./promanifest.js";
 export { checkInstall, verifyInstall } from "./download.js";
@@ -1218,7 +1234,9 @@ export async function retryOnStaleHostVendor<T>(persona: Pick<PersonaLaunch, "he
  * container on any OS, an Apple Silicon Mac included; `docker: false` (or CLEARCOTE_DOCKER=0) never does.
  */
 export async function launch(options: LaunchOptions | CloudLaunchOptions | FirefoxLaunchOptions = {}): Promise<Browser> {
-  if (wantsFirefox(options)) return launchFirefox(options as FirefoxLaunchOptions, SDK_VERSION);
+  if (wantsFirefox(options)) {
+    return cloudRequested((options as CloudSwitchOption).cloud) ? launchCloudFirefox(options as Record<string, unknown>) : launchFirefox(options as FirefoxLaunchOptions, SDK_VERSION);
+  }
   options = withoutBrowser(options) as LaunchOptions | CloudLaunchOptions;
   if (cloudRequested((options as CloudSwitchOption).cloud)) {
     return (await launchCloud(options as Record<string, unknown>)) as Browser;
@@ -1411,6 +1429,7 @@ export async function launchPersistentContext(
     return launchFirefoxPersistent(dirOrOptions, maybeOptions as FirefoxPersistentOptions, SDK_VERSION);
   }
   const optionsFirst = dirOrOptions !== null && typeof dirOrOptions === "object";
+  if (optionsFirst && wantsFirefox(dirOrOptions as object)) throw new TypeError(FIREFOX_NO_CLOUD_PROFILE);
   const options = withoutBrowser((optionsFirst ? dirOrOptions : maybeOptions) as object) as PersistentContextOptions;
   const userDataDir = optionsFirst ? undefined : (dirOrOptions as string | null | undefined);
   if (cloudRequested(options.cloud)) {

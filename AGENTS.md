@@ -27,7 +27,7 @@ browser.close()
 ```
 
 - **Firefox instead of Chrome:** `launch(browser="firefox")`, for a Pro licence on Windows x64 (Python and Node). Chrome switches,
-  CDP, Docker and the cloud are Chrome only. See [the Python README](sdk/python/README.md#the-firefox-based-browser-browserfirefox).
+  CDP and Docker are Chrome only; add `cloud=True` to run it in the cloud, from any OS. See [the Python README](sdk/python/README.md#the-firefox-based-browser-browserfirefox).
 - **Keep the existing Playwright code.** Replace only the `chromium.launch(...)` call with `launch(...)`.
 - **Tools that take a CDP URL** (browser-use, Crawl4AI, Playwright MCP, Puppeteer): start an endpoint with
   `serve()` or `clearcote-serve --port 9222`, then connect to `http://127.0.0.1:9222`.
