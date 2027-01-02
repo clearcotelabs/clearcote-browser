@@ -33,8 +33,8 @@ PERSONA_API_ENV = "CLEARCOTE_FIREFOX_PERSONA_API"  # comma-separated base URLs; 
 BINARY_ENV = "CLEARCOTE_FIREFOX_BINARY"
 CONFIG_ENV = "CLEARCOTE_CONFIG_"
 MIN_PLAYWRIGHT = (1, 49)
-NO_CLOUD = ("clearcote: the cloud runs the Chrome build only. Pass cloud=False with browser=\"firefox\" (CLEARCOTE_CLOUD may "
-            "be set in the environment).")
+NO_CLOUD_PROFILE = ("clearcote: cloud profiles are for the Chrome build. With browser=\"firefox\" use launch(cloud=True, browser=\"firefox\") and "
+                    "keep the cookies yourself with context.storage_state().")
 
 SDK_OPTIONS = frozenset((
     "fingerprint", "platform", "gpu_vendor", "timezone", "accept_language", "location", "webrtc_ip", "geoip",

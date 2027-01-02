@@ -144,7 +144,7 @@ from .geoip import (GeoipError, geoip_mode, geoip_timeout_seconds, resolve_geo, 
 from .release import RELEASE
 from ._serve import Server, serve
 from .cloud import (
-    AsyncCloud, Cloud, CloudError, CloudTimeoutError, cloud_requested, launch_cloud, verify_webhook,
+    AsyncCloud, Cloud, CloudError, CloudTimeoutError, cloud_requested, launch_cloud, launch_cloud_firefox, verify_webhook,
 )
 from ._docker import DockerUnavailableError, docker_requested, launch_docker
 
@@ -241,7 +241,7 @@ __all__ = [
     "RELEASE",
     "__version__",
 ]
-__version__ = "0.86.0"
+__version__ = "0.87.0"
 
 _pw = None  # the shared, lazily-started Playwright driver (one per process)
 
@@ -1593,7 +1593,7 @@ def launch(cloud=None, **kwargs):
     firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
         if firefox:
-            raise ValueError(_firefox.NO_CLOUD)
+            return launch_cloud_firefox(cloud, kwargs)
         return launch_cloud(cloud, kwargs)
     if firefox:
         return _firefox.launch(kwargs)
@@ -1716,7 +1716,7 @@ def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
     firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
         if firefox:
-            raise ValueError(_firefox.NO_CLOUD)
+            raise ValueError(_firefox.NO_CLOUD_PROFILE)
         return launch_cloud(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:
         raise TypeError("launch_persistent_context() needs a user_data_dir "

@@ -16,6 +16,7 @@ import { cachedBinary, defaultCacheRoot, fetchAndVerify, type ResolvedRelease } 
 import { cleanAcceptLanguage } from "./fingerprint.js";
 import { applyGeoipMode, COUNTRY_LANG, geoipMode, type GeoFillable } from "./geoip.js";
 import { acquireLease, LicenseError, licenseUserAgent, proLookupRoute, resolveLicenseKey, withPrimaryFallback, writeFileAtomic, type LeaseSession, type LicenseOptions } from "./license.js";
+import type { CloudLaunchOptions } from "./cloud.js";
 import { proxiedRequest, toProxySpec, type ProxySpec } from "./net.js";
 import { DEFAULT_HOSTS, PersonaServiceError } from "./persona.js";
 import { gpuVendorClass } from "./profilelib.js";
@@ -53,8 +54,8 @@ export interface FirefoxLaunchOptions
   cacheDir?: string;
   executablePath?: string;
   licenseThroughProxy?: boolean;
-  /** The cloud runs the Chrome build only. */
-  cloud?: false;
+  /** `launch()` only: run it on a cloud browser. Then the options are those of a cloud session. */
+  cloud?: CloudLaunchOptions["cloud"];
 }
 
 const CONTEXT_KEYS = [
@@ -102,9 +103,11 @@ export function wantsFirefox(options: object | null | undefined): boolean {
   throw new TypeError(`clearcote: browser must be "chrome" or "firefox", not ${JSON.stringify(b)}`);
 }
 
+export const FIREFOX_NO_CLOUD_PROFILE = "clearcote: cloud profiles are for the Chrome build. With browser: \"firefox\" use launch({ cloud: true, browser: \"firefox\" }) and keep the cookies yourself with context.storageState().";
+
 /** Throws for every option Firefox cannot honour, all named in one message. */
 export function checkOptions(o: Record<string, unknown>, persistent = false): void {
-  if (o.cloud) throw new TypeError("clearcote: the cloud runs the Chrome build only. Leave cloud out with browser: \"firefox\".");
+  if (o.cloud) throw new TypeError(FIREFOX_NO_CLOUD_PROFILE);
   const known = new Set<string>([...SDK_KEYS, ...PLAYWRIGHT_KEYS, ...IGNORED, ...(persistent ? CONTEXT_KEYS : [])]);
   const bad = Object.keys(o).filter((k) => !known.has(k) && o[k] !== undefined && !((o[k] === false || o[k] === null) && OFF_IS_FINE.has(k))).sort();
   if (bad.length) {
@@ -362,7 +365,7 @@ interface Plan {
   pageOptions: (o?: BrowserContextOptions) => BrowserContextOptions;
 }
 
-async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userDataDir?: string): Promise<Plan> {
+async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userDataDir?: string, runToken?: string): Promise<Plan> {
   const persistent = userDataDir !== undefined;
   checkOptions(o as unknown as Record<string, unknown>, persistent);
   if (process.platform !== "win32" || process.arch !== "x64") throw new Error("clearcote: browser: \"firefox\" is only available on Windows x64 for now.");
@@ -382,7 +385,8 @@ async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userData
   const seed = kept?.seed ?? seedFor(o.fingerprint);
   const fixed = isSet(o.fingerprint);
 
-  const lease: LeaseSession | null = await acquireLease({
+  // A caller that holds a seat already (the hosted gateway) passes its token: no second seat for the same browser.
+  const lease: Pick<LeaseSession, "token" | "stop"> | null = runToken ? { token: runToken, stop: async () => {} } : await acquireLease({
     licenseKey: key, licenseApiBase: o.licenseApiBase, licenseThroughProxy: o.licenseThroughProxy, sdkVersion, quiet: o.quiet, engineVersion: `firefox-${version}`, proxy,
   });
   if (!lease) throw new LicenseError("clearcote: no licence slot for this launch.", "FIREFOX_NEEDS_PRO");
@@ -419,6 +423,18 @@ async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userData
     release();
     throw e;
   }
+}
+
+/**
+ * What a Firefox launch needs, for a caller that starts Playwright itself (`firefox.launchServer(plan.options)`):
+ * the signed build, the fingerprint and the proxy's place, decided exactly as launch() does. Give every new context
+ * `contextOptions`, and call `release()` once the browser is gone.
+ */
+export async function firefoxLaunchPlan(
+  o: FirefoxLaunchOptions, sdkVersion: string, runToken?: string,
+): Promise<{ options: PlaywrightLaunchOptions; contextOptions: BrowserContextOptions; release: () => void }> {
+  const plan = await prepare(o as FirefoxPersistentOptions, sdkVersion, undefined, runToken);
+  return { options: plan.options, contextOptions: plan.pageOptions(), release: plan.release };
 }
 
 export async function launchFirefox(o: FirefoxLaunchOptions, sdkVersion: string): Promise<Browser> {

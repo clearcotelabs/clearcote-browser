@@ -147,15 +147,30 @@ def test_an_unknown_browser_is_refused():
         clearcote.launch(browser="safari")
 
 
-async def test_the_cloud_refuses_firefox(monkeypatch):
-    with pytest.raises(ValueError, match="cloud"):
-        clearcote.launch(cloud=True, browser="firefox")
-    with pytest.raises(ValueError, match="cloud"):
-        await async_api.launch(cloud=True, browser="firefox")
-    monkeypatch.setenv("CLEARCOTE_CLOUD", "1")
-    with pytest.raises(ValueError, match="cloud=False"):
-        clearcote.launch(browser="firefox")
-    monkeypatch.delenv("CLEARCOTE_CLOUD")
+async def test_cloud_firefox_asks_for_it_and_ends_the_session_it_cannot_join(monkeypatch):
+    from _fake_cloud import API_KEY, start_fake_cloud
+
+    api = start_fake_cloud()
+    api.connect_url = "ws://127.0.0.1:9/v1/connect/x"  # nobody there: the session must not be left running
+    try:
+        opts = dict(cloud=True, browser="firefox", api_key=API_KEY, api_url=api.url, timeout=3000, fingerprint="a", humanize=False,
+                    accept_language="de-DE", widevine=False, proxy=None)
+        with pytest.raises(Exception, match="(?i)connect|ECONNREFUSED"):
+            await async_api.launch(**opts)
+        create, stop = api.requests("POST")[0], api.requests("DELETE")
+        assert create["body"] == {"browser": "firefox", "fingerprint": "a", "humanize": False, "locale": "de-DE"}
+        assert len(stop) == 1
+    finally:
+        api.close()
+
+
+def test_cloud_firefox_refuses_what_only_the_sdk_can_know():
+    for bad, name in (({"show_cursor": True}, "show_cursor"), ({"humanize": {"preset": "careful"}}, "humanize"), ({"args": ["--x"]}, "args")):
+        with pytest.raises(ValueError, match=name):
+            clearcote.launch(cloud=True, browser="firefox", api_key="k", api_url="http://127.0.0.1:9", **bad)
+
+
+async def test_cloud_profiles_are_for_chrome():
     with pytest.raises(ValueError, match="cloud"):
         clearcote.launch_persistent_context(cloud=True, browser="firefox")
     with pytest.raises(ValueError, match="cloud"):

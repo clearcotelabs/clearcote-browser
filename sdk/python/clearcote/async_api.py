@@ -36,7 +36,7 @@ from . import (  # shared sync helpers
 )
 from . import _refuse_context_proxy, _webrtc_shows_own_ip
 from ._reqproxy import close_on_failure
-from .cloud import AsyncCloud, CloudError, CloudTimeoutError, cloud_requested, launch_cloud_async, verify_webhook
+from .cloud import AsyncCloud, CloudError, CloudTimeoutError, cloud_requested, launch_cloud_async, launch_cloud_firefox_async, verify_webhook
 from ._docker import docker_requested, launch_docker_async
 from ._launchopts import DEFAULT_IGNORED_ARGS
 from ._httpcache import refuse_without_profile, with_http_cache_async
@@ -319,7 +319,7 @@ async def launch(cloud=None, **kwargs):
     firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
         if firefox:
-            raise ValueError(_firefox.NO_CLOUD)
+            return await launch_cloud_firefox_async(cloud, kwargs)
         return await launch_cloud_async(cloud, kwargs)
     if firefox:
         return await _firefox.launch_async(kwargs)
@@ -406,7 +406,7 @@ async def launch_persistent_context(user_data_dir=None, cloud=None, **kwargs):
     firefox = _firefox.wants_firefox(kwargs)
     if cloud_requested(cloud):
         if firefox:
-            raise ValueError(_firefox.NO_CLOUD)
+            raise ValueError(_firefox.NO_CLOUD_PROFILE)
         return await launch_cloud_async(cloud, kwargs, persistent=True, user_data_dir=user_data_dir)
     if user_data_dir is None:
         raise TypeError("launch_persistent_context() needs a user_data_dir "

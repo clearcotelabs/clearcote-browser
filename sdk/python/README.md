@@ -652,7 +652,16 @@ be opened with Firefox, or the other way round.
 | Works | `fingerprint`, `gpu_vendor` (`nvidia`, `amd`, `intel`), `timezone`, `accept_language` (with a region: `"de-DE"`), `location`, `geoip`, `proxy`, `webrtc_ip` (without a proxy), `humanize=True`, `headless`, `version`, and Playwright's `firefox_user_prefs`, `env`, `timeout`, `slow_mo` |
 | Only Windows | `platform="windows"` is the only platform it presents |
 | Mouse only | `humanize=True` moves the mouse like a person; the detailed options are for Chrome |
-| Not available | `args` and other Chrome switches, Widevine, CDP (`serve()`), Docker, the cloud, captured fingerprints, a SOCKS proxy with a login, one proxy per context |
+| Not available | `args` and other Chrome switches, Widevine, CDP (`serve()`), Docker, captured fingerprints, a SOCKS proxy with a login, one proxy per context |
+
+It also runs on a cloud browser, from any operating system and without a download (Playwright 1.49 to 1.66):
+
+```python
+browser = launch(cloud=True, browser="firefox", fingerprint="user-7423", country="us")
+```
+
+There it has no live view, recording, cloud profiles, challenge solving, agent runs or keep-alive: the session ends when the
+connection does.
 
 An option it cannot honour raises an error that names the option; nothing is ignored silently. If the fingerprint service
 does not answer, the launch stops instead of showing this computer's own values. Behind a proxy WebRTC gives no address.
