@@ -47,7 +47,10 @@ export interface FirefoxLaunchOptions
   /** Without a proxy only: behind one, pages get no WebRTC address at all. */
   webrtcIp?: string;
   geoip?: boolean;
+  /** Default true: the mouse moves like a person's. */
   humanize?: boolean;
+  /** Default false: a red marker that follows the mouse, for watching a run. Pages cannot see it. */
+  showCursor?: boolean;
   proxy?: ProxyOption;
   quiet?: boolean;
   version?: string;
@@ -69,11 +72,11 @@ export type FirefoxPersistentOptions = FirefoxLaunchOptions & Pick<BrowserContex
 
 const PLAYWRIGHT_KEYS = ["timeout", "slowMo", "env", "downloadsPath", "tracesDir", "artifactsDir", "firefoxUserPrefs", "handleSIGINT", "handleSIGTERM", "handleSIGHUP"];
 const SDK_KEYS = [
-  "browser", "fingerprint", "platform", "gpuVendor", "timezone", "acceptLanguage", "location", "webrtcIp", "geoip", "humanize", "proxy", "headless",
+  "browser", "fingerprint", "platform", "gpuVendor", "timezone", "acceptLanguage", "location", "webrtcIp", "geoip", "humanize", "showCursor", "proxy", "headless",
   "quiet", "version", "cacheDir", "executablePath", "licenseKey", "licenseApiBase", "licenseThroughProxy",
 ];
 const IGNORED = ["cloud", "apiKey", "apiUrl"]; // only ever for the cloud
-const OFF_IS_FINE = new Set(["widevine", "crlset", "docker", "proxyPerContext", "showCursor"]); // what Firefox does anyway
+const OFF_IS_FINE = new Set(["widevine", "crlset", "docker", "proxyPerContext"]); // what Firefox does anyway
 const WHY_NOT: Record<string, string> = {
   args: "these are Chrome switches; use firefoxUserPrefs for Firefox preferences",
   ignoreDefaultArgs: "these are Chrome switches",
@@ -408,7 +411,7 @@ async function prepare(o: FirefoxPersistentOptions, sdkVersion: string, userData
         ...(pick(o, PLAYWRIGHT_KEYS) as PlaywrightLaunchOptions),
         executablePath: exe,
         headless,
-        env: configEnv({ ...persona.config, ...net.config, ...(o.humanize ? { humanize: true } : {}) }, o.env ?? process.env),
+        env: configEnv({ ...persona.config, ...net.config, humanize: o.humanize !== false, showcursor: Boolean(o.showCursor) }, o.env ?? process.env),
         firefoxUserPrefs: { ...persona.prefs, ...o.firefoxUserPrefs, ...net.prefs },
         ...(proxy ? { proxy } : {}),
       },

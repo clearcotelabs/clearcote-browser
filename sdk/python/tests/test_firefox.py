@@ -284,12 +284,22 @@ def test_the_request_and_what_the_browser_is_started_with(site, monkeypatch):
     config = config_of(plan)
     assert config["locale:language"] == "de" and config["locale:region"] == "DE"
     assert config["timezone"] == "Europe/Berlin" and config["humanize"]
+    assert config["showcursor"] is False  # the browser draws its marker unless told not to
     assert plan.page_options({})["geolocation"] == {"latitude": 52.5, "longitude": 13.4, "accuracy": 5000}
     assert not any(k.startswith("geolocation") for k in config)  # that setting skips the permission question
     assert "Firefox/162" in config["navigator.userAgent"] and not any(k.startswith("webrtc") for k in config)
     assert "CLEARCOTE_LICENSE_KEY" not in plan.options["env"] and "CLEARCOTE_CONFIG_9" not in plan.options["env"]
     assert plan.options["firefox_user_prefs"] == {"network.cookie.cookieBehavior": 5}
     assert plan.options["timeout"] == 5000 and plan.options["headless"] is True
+
+
+@pytest.mark.parametrize("asked, humanize, marker", [
+    ({}, True, False), ({"humanize": None, "show_cursor": None}, True, False),
+    ({"humanize": False}, False, False), ({"show_cursor": True}, True, True),
+])
+def test_mouse_moves_like_a_person_and_shows_no_marker_by_default(site, asked, humanize, marker):
+    config = config_of(fx.prepare({**site.base, "fingerprint": "me", **asked}))
+    assert (config["humanize"], config["showcursor"]) == (humanize, marker)
 
 
 def test_a_saved_fingerprint_keeps_its_set_of_values_and_a_random_one_is_not_saved(site):

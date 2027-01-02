@@ -465,7 +465,8 @@ be opened with Firefox, or the other way round.
 |---|---|
 | Works | `fingerprint`, `gpuVendor` (`nvidia`, `amd`, `intel`), `timezone`, `acceptLanguage` (with a region: `"de-DE"`), `location`, `geoip`, `proxy`, `webrtcIp` (without a proxy), `humanize: true`, `headless`, `version`, and Playwright's `firefoxUserPrefs`, `env`, `timeout`, `slowMo` |
 | Only Windows | `platform: "windows"` is the only platform it presents |
-| Mouse only | `humanize: true` moves the mouse like a person; the detailed options are for Chrome |
+| On by default | `humanize`: the mouse moves like a person (`humanize: false` turns it off; the detailed options are for Chrome). `geoip`: time zone, language and location follow the connection (`geoip: false` turns it off) |
+| Off by default | `showCursor: true` draws a red marker that follows the mouse, for watching a run. Not on a cloud browser |
 | Not available | `args` and other Chrome switches, Widevine, CDP (`serve()`), Docker, captured fingerprints, a SOCKS proxy with a login, one proxy per context |
 
 It also runs on a cloud browser, from any operating system and without a download (Playwright 1.49 to 1.66):
