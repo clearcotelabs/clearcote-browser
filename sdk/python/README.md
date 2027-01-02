@@ -615,6 +615,51 @@ context = launch_persistent_context(
 )
 ```
 
+### The Firefox-based browser (`browser="firefox"`)
+
+Clearcote Pro includes a second browser, built on Firefox. Same package, same licence key, same Playwright code:
+
+```python
+from clearcote import launch
+
+browser = launch(
+    browser="firefox",
+    fingerprint="user-7423",            # same seed -> same machine every launch
+    proxy={"server": "http://host:8080", "username": "u", "password": "p"},   # time zone, language and location follow it
+)
+page = browser.new_page()
+page.goto("https://example.com")
+browser.close()
+```
+
+It needs a **Pro** key (`CLEARCOTE_LICENSE_KEY`, `license_key=` or `clearcote login`), **Windows x64** and Playwright
+1.49 or newer. The first launch downloads the browser (about 134 MB) and checks its signature. Each browser uses one of your
+licence's slots, as with Chrome. Chrome stays the default, so scripts without `browser=` do not change.
+
+A profile that keeps its cookies, logins and fingerprint:
+
+```python
+from clearcote import launch_persistent_context
+
+context = launch_persistent_context("./firefox-7423", browser="firefox")
+```
+
+The folder remembers its fingerprint, so leave `fingerprint` out when you open it again. A Chrome profile folder cannot
+be opened with Firefox, or the other way round.
+
+| | With `browser="firefox"` |
+|---|---|
+| Works | `fingerprint`, `gpu_vendor` (`nvidia`, `amd`, `intel`), `timezone`, `accept_language` (with a region: `"de-DE"`), `location`, `geoip`, `proxy`, `webrtc_ip` (without a proxy), `humanize=True`, `headless`, `version`, and Playwright's `firefox_user_prefs`, `env`, `timeout`, `slow_mo` |
+| Only Windows | `platform="windows"` is the only platform it presents |
+| Mouse only | `humanize=True` moves the mouse like a person; the detailed options are for Chrome |
+| Not available | `args` and other Chrome switches, Widevine, CDP (`serve()`), Docker, the cloud, captured fingerprints, a SOCKS proxy with a login, one proxy per context |
+
+An option it cannot honour raises an error that names the option; nothing is ignored silently. If the fingerprint service
+does not answer, the launch stops instead of showing this computer's own values. Behind a proxy WebRTC gives no address.
+
+Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla. Source of each build:
+[clearcotelabs.com/firefox/source](https://www.clearcotelabs.com/firefox/source).
+
 ### Save proxy traffic on fresh profiles (`http_cache_dir`)
 
 A fresh profile starts with an empty cache, so every run downloads the site's scripts and styles again through

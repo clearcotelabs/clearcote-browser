@@ -228,6 +228,23 @@ await browser.CloseAsync();
 Anything else is passed straight to Playwright (`headless`, `args`, `timeout`, …). Full lists:
 [Python](sdk/python/README.md#fingerprint-options) · [Node](sdk/node/README.md#fingerprint-options) · [.NET](sdk/dotnet).
 
+### The Firefox-based browser
+
+Pro also includes a browser built on Firefox, for sites that treat the two browser families differently. Add one option;
+everything else stays the same Playwright code:
+
+```python
+browser = launch(browser="firefox", fingerprint="user-7423")
+```
+
+```javascript
+const browser = await launch({ browser: "firefox", fingerprint: "user-7423" });
+```
+
+Windows x64, Python and Node.js for now. What it supports and what it does not:
+[Python](sdk/python/README.md#the-firefox-based-browser-browserfirefox) · [Node](sdk/node/README.md#the-firefox-based-browser-browser-firefox).
+Based on Mozilla Firefox (MPL-2.0). Clearcote is not affiliated with Mozilla.
+
 ### Using a plain binary instead of the SDK
 
 Download a signed build from [Releases](https://github.com/clearcotelabs/clearcote-browser/releases), unzip it,
@@ -449,6 +466,7 @@ There is one open build and one licensed build. The licensed build is offered th
 | New Chromium majors | Soon after the licensed build | Usually within two weeks of Chrome | Usually within two weeks of Chrome | Usually within two weeks of Chrome |
 | New stealth patches | No. The public patch set stays as it is | Yes | Yes | Yes |
 | Private stealth patches, profile library | No | Yes | Yes | Yes |
+| [Firefox-based browser](#the-firefox-based-browser) (Windows) | No | No | No | Yes |
 | Humanized motion | Generated paths | Generated paths | Generated paths | Recorded from real people, for clicks at a position |
 | Older builds and version pinning | Open builds, without updates | Latest only | Yes | Yes |
 | Browsers at the same time | Unlimited | 1 | Up to 15 | Up to 250, more on request |
