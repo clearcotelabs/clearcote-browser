@@ -148,7 +148,7 @@ def test_an_unknown_browser_is_refused():
 
 
 async def test_cloud_firefox_asks_for_it_and_ends_the_session_it_cannot_join(monkeypatch):
-    from _fake_cloud import API_KEY, start_fake_cloud
+    from _fake_cloud import API_KEY, start_fake_cloud, stop_fake_cloud
 
     api = start_fake_cloud()
     api.connect_url = "ws://127.0.0.1:9/v1/connect/x"  # nobody there: the session must not be left running
@@ -161,7 +161,7 @@ async def test_cloud_firefox_asks_for_it_and_ends_the_session_it_cannot_join(mon
         assert create["body"] == {"browser": "firefox", "fingerprint": "a", "humanize": False, "locale": "de-DE"}
         assert len(stop) == 1
     finally:
-        api.close()
+        stop_fake_cloud(api)
 
 
 def test_cloud_firefox_refuses_what_only_the_sdk_can_know():
