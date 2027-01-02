@@ -26,6 +26,7 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: mcp-registry   # require owner approval before listing in the MCP registry
     steps:
       - uses: actions/checkout@v5
 

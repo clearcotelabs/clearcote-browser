@@ -49,6 +49,7 @@ jobs:
     # only after a SUCCESSFUL PyPI publish (or a manual run)
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+    environment: docker   # require owner approval before pushing to Docker Hub + ghcr.io
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
